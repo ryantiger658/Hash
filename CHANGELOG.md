@@ -4,6 +4,20 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 
 ---
 
+## [v0.0.12] — 2026-07-18
+
+### Bug Fixes
+
+- **OIDC restart recovery** — Auth status checks now expire a current `__Host-hash-session-v2` (or local `hash-session-v2`) cookie when its in-memory session no longer exists after a server restart. This removes the recurring stale-cookie loop without manual browser cleanup.
+- **OIDC scopes** — Authorization redirects no longer request the `openid` scope twice.
+
+### Tests
+
+- Added server regression tests for stale and valid session-cookie handling, including the required HTTPS cookie attributes.
+- Added a Playwright test proving Chromium removes an orphaned session cookie when the app performs its auth status check.
+
+---
+
 ## [v0.0.11] — 2026-07-17
 
 ### Bug Fixes

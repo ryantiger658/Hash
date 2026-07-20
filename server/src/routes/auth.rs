@@ -79,7 +79,10 @@ pub async fn oidc_login(State(state): State<Arc<AppState>>) -> Result<Redirect, 
             Nonce::new_random,
         )
         .set_pkce_challenge(challenge);
-    for scope in state.config.auth.oidc_scopes.split_whitespace() {
+    // `openidconnect` adds the required `openid` scope automatically. Adding it
+    // again produces a duplicate in the provider redirect, so only add the
+    // configured supplemental scopes here.
+    for scope in additional_oidc_scopes(&state.config.auth.oidc_scopes) {
         request = request.add_scope(Scope::new(scope.to_string()));
     }
     let (url, csrf, nonce) = request.url();
@@ -162,6 +165,8 @@ pub async fn auth_status(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
+    let current_cookie = session_cookie_name(&state);
+    let current_cookie_present = cookie_value(&headers, current_cookie).is_some();
     let authenticated = valid_session(&state, &headers);
     let body =
         json!({ "oidc_enabled": oidc_values(&state).is_some(), "authenticated": authenticated });
@@ -170,6 +175,15 @@ pub async fn auth_status(
         &mut response,
         &expired_cookie(LEGACY_SESSION_COOKIE, uses_secure_cookie(&state)),
     )?;
+    // Sessions live only in this process. After a restart, the browser can
+    // still hold a cookie whose server-side session no longer exists. Clear it
+    // immediately so the next login starts from a known-clean state.
+    if current_cookie_present && !authenticated {
+        append_set_cookie(
+            &mut response,
+            &expired_cookie(current_cookie, uses_secure_cookie(&state)),
+        )?;
+    }
     Ok(response)
 }
 
@@ -256,6 +270,10 @@ fn session_cookie_name(state: &AppState) -> &'static str {
     }
 }
 
+fn additional_oidc_scopes(scopes: &str) -> impl Iterator<Item = &str> {
+    scopes.split_whitespace().filter(|scope| *scope != "openid")
+}
+
 fn session_cookie(state: &AppState, session_id: &str) -> String {
     let secure = uses_secure_cookie(state);
     format!(
@@ -291,4 +309,17 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
             let (key, value) = part.trim().split_once('=')?;
             (key == name).then_some(value)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::additional_oidc_scopes;
+
+    #[test]
+    fn openid_scope_is_not_duplicated() {
+        assert_eq!(
+            additional_oidc_scopes("openid profile email").collect::<Vec<_>>(),
+            vec!["profile", "email"]
+        );
+    }
 }

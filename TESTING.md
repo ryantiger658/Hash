@@ -277,10 +277,11 @@ Mark each item ✅ pass, ❌ fail (with a note), or ⏭ skipped (with a reason).
 - [ ] Reloading the page keeps the browser signed in
 - [ ] Logging out revokes the server session and expires the browser cookie
 - [ ] HTTPS login sets `__Host-hash-session-v2` with `Secure`, `Path=/`, and no `Domain` attribute
-- [ ] Loading #ash with a legacy `hash-session` cookie expires it and presents a clean login after a container restart
+- [ ] Loading #ash with a legacy `hash-session` cookie expires it and presents a clean login
+- [ ] After a container restart, loading #ash expires an orphaned `__Host-hash-session-v2` cookie without manual browser cleanup
 - [ ] A callback with a missing, changed, reused, or expired `state` value is rejected
 - [ ] An ID token with the wrong issuer, audience, signature, or nonce is rejected
 - [ ] API-key browser login, desktop sync, and MCP Bearer authentication still work while OIDC is enabled
 - [ ] An OIDC browser-session cookie cannot authenticate the `/mcp` endpoint
 
-*Last updated: v0.0.11*
+*Last updated: v0.0.12*

@@ -3,7 +3,7 @@
 > Pronounced "hash" — a self-hosted markdown knowledge base.
 > The `#` is the markdown heading character (ASCII 35); the default port 3535 = `##`.
 
-> Status: **v1.3** — M0–M6 complete; v0.0.11 in development
+> Status: **v1.4** — M0–M6 complete; v0.0.12 in development
 
 ---
 
@@ -121,7 +121,7 @@ An open-source, self-hosted markdown knowledge base with a server component (Doc
 - Provider-neutral OpenID Connect Authorization Code + PKCE login, using environment variables for the issuer, client ID, client secret, scopes, and public callback URL
 - Discover provider endpoints and signing keys from the configured issuer; validate the ID token issuer, audience, signature, and one-time nonce before creating a session
 - Browser sessions use a random, `HttpOnly`, `SameSite=Lax` cookie, expire after 24 hours, and are held in memory so a server restart signs browsers out
-- HTTPS deployments use the host-only `__Host-hash-session-v2` cookie (`Secure`, `Path=/`, and no `Domain`); local HTTP development uses `hash-session-v2`. The legacy `hash-session` cookie is actively expired during login, status checks, and logout.
+- HTTPS deployments use the host-only `__Host-hash-session-v2` cookie (`Secure`, `Path=/`, and no `Domain`); local HTTP development uses `hash-session-v2`. Status checks actively expire both the legacy cookie and any current cookie whose in-memory session disappeared after a restart.
 - Public auth endpoints: `GET /api/auth/status`, `GET /api/auth/oidc/login`, `GET /api/auth/oidc/callback`, and `POST /api/auth/logout`
 - Keep API-key Bearer authentication for desktop sync, MCP automation, and a safe administrator fallback
 
@@ -424,3 +424,4 @@ Requests collected from early users — not yet scheduled for implementation:
 | 1.1 | 2026-07-13 | v0.0.10 scope: secure Mermaid rendering, tag browser, focus mode, matching server/UI tag parsing, and release-check improvements |
 | 1.2 | 2026-07-13 | MCP/OKF scope: authenticated Streamable HTTP search/read tools with source links; non-destructive OKF v0.1 recognition; provider-neutral OIDC Authorization Code + PKCE browser sessions implemented |
 | 1.3 | 2026-07-17 | v0.0.11 cookie migration: host-only versioned OIDC session cookie for HTTPS, local HTTP fallback, and automatic removal of the legacy cookie |
+| 1.4 | 2026-07-18 | v0.0.12 OIDC hardening: stale current-session cleanup after restarts, non-duplicated scopes, and browser/server cookie regression tests |

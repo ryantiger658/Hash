@@ -5,6 +5,28 @@ const API_KEY = process.env.E2E_API_KEY ?? 'test-key'
 const API_KEY_STORAGE = 'hash-api-key'
 
 test.describe('Authentication', () => {
+  test('clears an orphaned session cookie after a server restart', async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    await context.addCookies([
+      {
+        name: 'hash-session-v2',
+        value: 'orphaned-session',
+        url: baseURL,
+      },
+    ])
+
+    await page.goto('/')
+    await expect(page.locator('#apikey')).toBeVisible()
+    await expect
+      .poll(async () =>
+        (await context.cookies()).some((cookie) => cookie.name === 'hash-session-v2'),
+      )
+      .toBe(false)
+  })
+
   test('shows login screen when not authenticated', async ({ page }) => {
     await page.goto('/')
     await expect(page.locator('#apikey')).toBeVisible()

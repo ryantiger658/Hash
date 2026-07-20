@@ -295,6 +295,78 @@ async fn oidc_https_session_uses_host_prefixed_cookie() {
 }
 
 #[tokio::test]
+async fn auth_status_expires_stale_https_session_cookie_after_restart() {
+    let (app, _dir, _state) = make_app_with_redirect(
+        TEST_KEY,
+        Some("https://notes.example.test/api/auth/oidc/callback"),
+    );
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/auth/status")
+                .header("Cookie", "__Host-hash-session-v2=orphaned-session")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| {
+            value.starts_with("__Host-hash-session-v2=")
+                && value.contains("Max-Age=0")
+                && value.contains("Path=/")
+                && value.contains("Secure")
+                && !value.contains("Domain=")
+        }));
+    assert_eq!(
+        body_json(res).await,
+        serde_json::json!({ "oidc_enabled": false, "authenticated": false })
+    );
+}
+
+#[tokio::test]
+async fn auth_status_keeps_valid_session_cookie() {
+    let (app, _dir, state) = make_app_with_state(TEST_KEY);
+    state.web_sessions.lock().unwrap().insert(
+        "test-session".into(),
+        WebSession {
+            subject: "user-123".into(),
+            created: Instant::now(),
+        },
+    );
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/auth/status")
+                .header("Cookie", "hash-session-v2=test-session")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(!res
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| value.starts_with("hash-session-v2=")));
+    assert_eq!(
+        body_json(res).await,
+        serde_json::json!({ "oidc_enabled": false, "authenticated": true })
+    );
+}
+
+#[tokio::test]
 async fn legacy_oidc_cookie_is_not_accepted() {
     let (app, _dir, state) = make_app_with_state(TEST_KEY);
     state.web_sessions.lock().unwrap().insert(
