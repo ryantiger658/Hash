@@ -4,6 +4,45 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 
 ---
 
+## [v0.0.14] — 2026-12-08
+
+### New Features
+
+- **Trash** — Deleting a file or folder (web, API, or desktop sync) moves it to a restorable trash instead of erasing it. Open it from the trash icon in the sidebar to restore, delete forever, or empty it. Items are purged after `vault.trash_retention_days` (default 30).
+- **Note history** — #ash keeps earlier versions of every note: one per editing session, plus a version whenever desktop sync, a rename, or a restore overwrites a note. The history button in the editor toolbar shows each version with a diff against the current text and restores it in one click. Up to `vault.history_max_versions` (default 50) per note.
+- **Backlinks** — "Linked mentions" under the preview lists every note that links to the open note, with the linking line.
+- **Rename updates links** — Renaming or moving a note or folder rewrites `[[wiki-links]]` that pointed to it (labels kept; alias links untouched). Each rewritten note keeps a history version.
+- **Quick switcher** — ⌘/Ctrl+P fuzzy-finds any note or file by name.
+- **Paste and drop files** — Pasted screenshots and dropped files are uploaded to `assets/` and linked at the cursor (images are embedded), using paths relative to the note.
+- **Logins survive restarts** — Browser sessions are stored (as hashes only) in `.mdkb/sessions.json`, so redeploys no longer sign you out.
+- **Health check** — Public `GET /api/health` and a Docker `HEALTHCHECK` (`hash-server healthcheck`, since the image has no curl).
+- **Update notification** — A small badge next to the version number when a newer release exists. The server checks GitHub at most once a day; disable with `server.update_check = false` / `HASH_UPDATE_CHECK=false`.
+
+### Bug Fixes
+
+- **Large files re-downloaded on every desktop sync** — For files ≥ 512 KB the sync snapshot sent an `mtime/size` marker instead of a SHA-256 checksum, so desktop clients pulled every large attachment again each cycle. The snapshot now always sends SHA-256 (cached per file until it changes). Upgrading the server fixes existing desktop installs.
+- **Search index missed sync, rename, and folder-delete changes** — All vault writes now share one code path that keeps search, backlinks, history, and trash in step.
+- **Typing could be overwritten by a background reload** — The editor is read-only while a note loads, and background reloads only apply if nothing changed while they were fetching.
+- **Rename ran twice** — Pressing Enter in the rename box also fired a second rename on blur, which failed in the background.
+- **Renaming onto an existing file** now returns 409 instead of silently replacing it.
+
+### Performance
+
+- The offline (PWA) cache now downloads only the app shell up front: 1.7 MB instead of 6.9 MB. Mermaid and its diagram engines are cached the first time a diagram is shown.
+
+### Tests
+
+- 18 desktop sync engine tests run real sync cycles against an in-process server (first sync, push, pull, deletes, conflicts and both resolutions, large/binary files, hidden files, offline server, bad API key). CI and `make ci` now run them.
+- Server: 49 unit tests (was 24) and 77 API tests (was 61). Browser: 7 new Playwright tests; the shared "open a new note" helper now waits for the note to really be open, fixing an intermittent race in existing tests.
+
+### API changes
+
+- `DELETE /api/files/*` and `/api/dirs/*` move items to the trash (`?permanent=true` on files skips it).
+- `POST /api/files/rename` returns `200 {"updated_links_in": [...]}` (was `204`) and accepts `update_links` (default `true`).
+- New: `/api/trash`, `/api/history`, `/api/backlinks`, `/api/health`, `/api/version`.
+
+---
+
 ## [v0.0.13] — 2026-12-08
 
 ### Security

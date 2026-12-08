@@ -4,7 +4,9 @@
 
 `#ash` lets you create, edit, and sync markdown documents across devices. It runs as a Docker container in your homelab and syncs with lightweight desktop clients that work fully offline.
 
-Notes support Obsidian-style frontmatter tags, wiki-links, Mermaid diagrams, and a distraction-free focus mode.
+Notes support Obsidian-style frontmatter tags, wiki-links with backlinks, Mermaid diagrams, and a distraction-free focus mode.
+
+Your notes are hard to lose: deleted files go to a restorable **trash**, every note keeps a **history** of earlier versions, and renaming a note **updates the links** that point to it. Press **⌘/Ctrl+P** to jump to any note, and paste or drop images straight into the editor.
 
 The `#` in the name is the markdown heading character — the foundational symbol of any structured document.
 
@@ -58,6 +60,18 @@ docker compose up -d
 
 Open `http://your-server:3535` in your browser and enter your API key to log in.
 
+The image includes a Docker health check (`docker ps` shows `healthy`); monitors can also poll the public `GET /api/health` endpoint.
+
+### Trash, history, and update checks
+
+| Setting | Env var | Default | |
+|---|---|---|---|
+| `vault.trash_retention_days` | `HASH_TRASH_RETENTION_DAYS` | `30` | Deleted files are purged after this many days (`0` = keep forever) |
+| `vault.history_max_versions` | `HASH_HISTORY_MAX_VERSIONS` | `50` | Earlier versions kept per note (`0` = off) |
+| `server.update_check` | `HASH_UPDATE_CHECK` | `true` | Ask GitHub once a day whether a newer release exists |
+
+Trash and history live inside the vault in `.mdkb/`, so they are included in your vault backups.
+
 ## MCP and OKF
 
 #ash exposes an authenticated, stateless Streamable HTTP MCP server at `https://your-server/mcp`. Configure your MCP client with that URL and the same API key as a Bearer token. It provides `search_notes` and `read_note`; search results include a URL that opens the original note in #ash.
@@ -92,7 +106,7 @@ environment:
   HASH_OIDC_SCOPES: "openid profile email"
 ```
 
-The issuer must expose OpenID Connect discovery metadata. The browser uses Authorization Code with PKCE and receives an `HttpOnly` session cookie after the ID token is verified. Browser sessions last 24 hours and are cleared when the server restarts. HTTPS deployments use the host-only `__Host-hash-session-v2` cookie; #ash automatically removes the legacy `hash-session` cookie and current cookies orphaned by a server restart. The API key remains available for desktop sync, MCP clients, and administrator fallback access.
+The issuer must expose OpenID Connect discovery metadata. The browser uses Authorization Code with PKCE and receives an `HttpOnly` session cookie after the ID token is verified. Browser sessions last 24 hours and survive server restarts and redeploys (only a hash of each session token is stored, in `.mdkb/sessions.json`). HTTPS deployments use the host-only `__Host-hash-session-v2` cookie; #ash automatically removes the legacy `hash-session` cookie and any cookie whose session has expired or ended. The API key remains available for desktop sync, MCP clients, and administrator fallback access.
 
 If you mount a `config.toml`, use the equivalent `[auth]` fields shown in [`config.example.toml`](config.example.toml); the project loads the config file instead of environment configuration.
 

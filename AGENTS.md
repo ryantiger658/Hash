@@ -72,9 +72,9 @@ hash/
 
 ## Current Status
 
-Latest release: **v0.0.13** (dependency and security maintenance). Milestone detail lives in REQUIREMENTS.md.
+Latest release: **v0.0.13** (dependency and security maintenance); **v0.0.14** in progress (trash, history, backlinks, sync tests). Milestone detail lives in REQUIREMENTS.md.
 
-- [x] Requirements drafted and iterated (currently v1.5)
+- [x] Requirements drafted and iterated (currently v1.6)
 - [x] Repo structure scaffolded
 - [x] M0: Foundations (Docker, config, vault API, CI/CD)
 - [x] M1: Web UI (editor, search, journal, themes, tests)
@@ -86,9 +86,10 @@ Latest release: **v0.0.13** (dependency and security maintenance). Milestone det
 - [x] Post-M6: Mermaid, tag browser, focus mode (v0.0.10); MCP + OKF and OIDC login (v0.0.10–v0.0.12)
 - [ ] M7: Desktop Client — Offline Editor
 
+- [x] v0.0.14: trash, note history, backlinks + rename link updates, quick switcher, paste uploads, persistent sessions, health check, update badge, desktop sync tests
+
 Known gaps worth addressing before M7:
-- Desktop sync engine (`desktop/src-tauri/src/sync.rs`) has no automated tests
-- `ui/src/App.svelte` (~1,450 lines) should be split into smaller components
+- `ui/src/App.svelte` (~1,500 lines) should be split into smaller components
 
 ---
 
@@ -120,3 +121,11 @@ Known gaps worth addressing before M7:
 | `rsa` advisory RUSTSEC-2023-0071 | Ignored (documented in `.cargo/audit.toml`) until `openidconnect` > 4.1.0 ships rsa 0.10 | Attack needs RSA private-key operations; #ash only verifies signatures |
 | Held-back majors | walkdir 3, reqwest 0.13 | walkdir 3 is a day-one full rewrite; reqwest 0.13's C crypto backend risks the Windows build |
 | Docker build context | `.dockerignore` limits context to what the Dockerfile copies | Keeps local secrets, vault and host `node_modules` out of images |
+| Vault write path | Every write/delete/rename goes through `server/src/ops.rs` | Keeps history, trash, search index and link index consistent; routes never touch the vault directly |
+| Deletes | Trash in `.mdkb/trash/`, purged after 30 days | Data safety; sync propagates deletes to every device |
+| Note history | `.mdkb/history/<path>/<ms>.md`; one version per 10-min editing session, always on external overwrites | Auto-save runs every 1.5 s; per-save versions would bury restore points |
+| Browser sessions | Persisted as SHA-256 token hashes in `.mdkb/sessions.json` | Redeploys no longer sign users out; a leaked file can't be replayed |
+| Sync snapshot checksums | Always SHA-256, cached by (size, mtime) | Desktop compares SHA-256; mtime markers caused endless re-downloads |
+| Desktop sync tests | Real in-process `hash-server` (dev-dependency), no mocks | Tests the actual HTTP contract |
+| Wiki-link resolution | alias → exact path → path suffix; alphabetical tie-break; same in server and UI | Backlinks and link clicks must agree |
+| Paste/drop uploads | `assets/` at vault root, relative links | Notes stay portable to other markdown tools |
