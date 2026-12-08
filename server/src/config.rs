@@ -22,6 +22,10 @@ pub struct ServerConfig {
     /// Used in links returned to MCP clients and for Origin validation.
     #[serde(default)]
     pub public_url: Option<String>,
+    /// Ask GitHub (at most once a day) whether a newer #ash release exists,
+    /// so the UI can show an "update available" link. Set false to disable.
+    #[serde(default = "default_true")]
+    pub update_check: bool,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -29,6 +33,13 @@ pub struct VaultConfig {
     pub path: String,
     #[serde(default = "default_poll_interval")]
     pub poll_interval_secs: u64,
+    /// Days a deleted file stays in `.mdkb/trash/` before it is purged.
+    /// `0` keeps trashed items forever.
+    #[serde(default = "default_trash_retention_days")]
+    pub trash_retention_days: u32,
+    /// Previous versions kept per note in `.mdkb/history/`. `0` disables history.
+    #[serde(default = "default_history_max_versions")]
+    pub history_max_versions: u32,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -60,6 +71,7 @@ impl Config {
     ///    - `HASH_API_KEY`        (required if no config file)
     ///    - `HASH_SECONDARY_COLOR`
     ///    - `HASH_DEFAULT_THEME`
+    ///    - `HASH_TRASH_RETENTION_DAYS`, `HASH_HISTORY_MAX_VERSIONS`, `HASH_UPDATE_CHECK`
     pub fn load() -> Result<Self> {
         let path = std::env::var("HASH_CONFIG").unwrap_or_else(|_| "config.toml".to_string());
 
@@ -77,6 +89,9 @@ impl Config {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or_else(default_port),
                 public_url: std::env::var("HASH_PUBLIC_URL").ok(),
+                update_check: std::env::var("HASH_UPDATE_CHECK")
+                    .map(|v| v != "false" && v != "0")
+                    .unwrap_or(true),
             },
             vault: VaultConfig {
                 path: std::env::var("HASH_VAULT_PATH")
@@ -85,6 +100,14 @@ impl Config {
                     .ok()
                     .and_then(|v| v.parse().ok())
                     .unwrap_or_else(default_poll_interval),
+                trash_retention_days: std::env::var("HASH_TRASH_RETENTION_DAYS")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or_else(default_trash_retention_days),
+                history_max_versions: std::env::var("HASH_HISTORY_MAX_VERSIONS")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or_else(default_history_max_versions),
             },
             auth: AuthConfig {
                 api_key: std::env::var("HASH_API_KEY")
@@ -178,6 +201,18 @@ fn default_port() -> u16 {
 
 fn default_poll_interval() -> u64 {
     30
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_trash_retention_days() -> u32 {
+    30
+}
+
+fn default_history_max_versions() -> u32 {
+    50
 }
 
 fn default_poll_interval_ui() -> u32 {

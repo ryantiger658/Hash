@@ -1,8 +1,17 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use walkdir::WalkDir;
+
+/// Cached SHA-256 for one file, valid while its size and mtime are unchanged.
+struct CachedChecksum {
+    len: u64,
+    mtime_nanos: u128,
+    sha256: String,
+}
 
 /// Represents the vault — the root directory of markdown files.
 pub struct Vault {
@@ -10,6 +19,9 @@ pub struct Vault {
     /// When false (default), entries whose name starts with '.' are hidden.
     /// The `.mdkb` metadata directory is always hidden regardless of this flag.
     pub show_hidden: bool,
+    /// SHA-256 results keyed by absolute path. A file is only re-read when its
+    /// size or mtime changes, so full checksums stay cheap for large files.
+    checksum_cache: Mutex<HashMap<PathBuf, CachedChecksum>>,
 }
 
 /// Metadata about a single file (or directory) in the vault.
@@ -43,6 +55,7 @@ impl Vault {
         Self {
             root: PathBuf::from(root),
             show_hidden,
+            checksum_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -117,7 +130,7 @@ impl Vault {
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_secs() as i64);
-                let checksum = match checksum_file(path, &meta, large_file_threshold) {
+                let checksum = match self.checksum_file(path, &meta, large_file_threshold) {
                     Ok(c) => c,
                     Err(_) => continue,
                 };
@@ -237,8 +250,62 @@ impl Vault {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        let checksum = checksum_file(&full, &meta, large_file_threshold)?;
+        let checksum = self.checksum_file(&full, &meta, large_file_threshold)?;
         Ok((checksum, modified))
+    }
+
+    /// Return a change-detection string for a file.
+    /// - Small files  (< threshold): full SHA-256 hex string.
+    /// - Large files (>= threshold): `"mtime:<secs>-size:<bytes>"` — reads no
+    ///   file data, so poll overhead for large attachments is near-zero.
+    ///
+    /// Pass `u64::MAX` to always get SHA-256 (sync snapshots need real hashes,
+    /// because desktop clients compare them against SHA-256 values).
+    fn checksum_file(
+        &self,
+        path: &Path,
+        meta: &std::fs::Metadata,
+        threshold: u64,
+    ) -> Result<String> {
+        if meta.len() >= threshold {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            return Ok(format!("mtime:{}-size:{}", mtime, meta.len()));
+        }
+        self.sha256_cached(path, meta)
+    }
+
+    /// SHA-256 of a file, reusing the cached value while size and mtime match.
+    fn sha256_cached(&self, path: &Path, meta: &std::fs::Metadata) -> Result<String> {
+        let mtime_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        if let Ok(cache) = self.checksum_cache.lock() {
+            if let Some(hit) = cache.get(path) {
+                if hit.len == meta.len() && hit.mtime_nanos == mtime_nanos {
+                    return Ok(hit.sha256.clone());
+                }
+            }
+        }
+        let sha256 = hex::encode(Sha256::digest(std::fs::read(path)?));
+        if let Ok(mut cache) = self.checksum_cache.lock() {
+            cache.insert(
+                path.to_path_buf(),
+                CachedChecksum {
+                    len: meta.len(),
+                    mtime_nanos,
+                    sha256: sha256.clone(),
+                },
+            );
+        }
+        Ok(sha256)
     }
 
     /// Convert an absolute path to a vault-relative string with forward slashes.
@@ -254,26 +321,6 @@ impl Vault {
 /// mtime+size instead of SHA-256 during vault listing. Users can adjust this
 /// via the settings panel (stored in `.mdkb/ui-settings.toml`).
 pub const DEFAULT_LARGE_FILE_THRESHOLD: u64 = 512 * 1024;
-
-/// Return a change-detection string for a file.
-/// - Small files  (< threshold): full SHA-256 hex string.
-/// - Large files (>= threshold): `"mtime:<secs>-size:<bytes>"` — reads no
-///   file data, so poll overhead for large attachments is near-zero.
-fn checksum_file(path: &Path, meta: &std::fs::Metadata, threshold: u64) -> Result<String> {
-    if meta.len() < threshold {
-        let bytes = std::fs::read(path)?;
-        let hash = Sha256::digest(&bytes);
-        Ok(hex::encode(hash))
-    } else {
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        Ok(format!("mtime:{}-size:{}", mtime, meta.len()))
-    }
-}
 
 /// Read the first 1 KB of a markdown file and return true if its YAML
 /// frontmatter contains a `pinned: true` line.  Fast — no full file parse.
@@ -365,6 +412,48 @@ fn normalize_tag(raw: &str) -> Option<String> {
         .trim_start_matches('#')
         .trim();
     (!tag.is_empty()).then(|| tag.to_string())
+}
+
+/// Extract `aliases` / `alias` from frontmatter, mirroring the UI's
+/// `normalizeArray`: a scalar value is ONE alias (not split on spaces), while
+/// inline (`[a, b]`) and block (`- a`) arrays give one alias per item.
+pub fn extract_frontmatter_aliases(content: &str) -> Vec<String> {
+    let mut lines = content.lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return vec![];
+    }
+    let clean = |raw: &str| {
+        let v = raw.trim().trim_matches('"').trim_matches('\'').trim();
+        (!v.is_empty()).then(|| v.to_string())
+    };
+    while let Some(line) = lines.next() {
+        if line.trim_end() == "---" {
+            return vec![];
+        }
+        let val = match line
+            .strip_prefix("aliases:")
+            .or_else(|| line.strip_prefix("alias:"))
+        {
+            Some(rest) => rest.trim(),
+            None => continue,
+        };
+        if val.starts_with('[') && val.ends_with(']') {
+            return val[1..val.len() - 1].split(',').filter_map(clean).collect();
+        }
+        if !val.is_empty() {
+            return clean(val).into_iter().collect();
+        }
+        let mut out = Vec::new();
+        for item in lines.by_ref() {
+            let trimmed = item.trim_start();
+            if !item.starts_with([' ', '\t']) || !trimmed.starts_with("- ") {
+                break;
+            }
+            out.extend(clean(&trimmed[2..]));
+        }
+        return out;
+    }
+    vec![]
 }
 
 /// Normalize a path without requiring it to exist on disk (no canonicalize).

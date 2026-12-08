@@ -13,6 +13,7 @@ mod assets;
 mod auth;
 mod files;
 mod mcp;
+mod notes;
 mod search;
 mod sync;
 mod ui;
@@ -26,6 +27,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/auth/oidc/login", get(auth::oidc_login))
         .route("/auth/oidc/callback", get(auth::oidc_callback))
         .route("/auth/logout", post(auth::logout))
+        // Liveness probe for Docker HEALTHCHECK / uptime monitors
+        .route("/health", get(notes::health))
         // Vault assets use session-token auth (query param) so <img> tags work
         .route("/vault-asset/{*path}", get(assets::get_vault_asset));
 
@@ -41,6 +44,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/dirs/{*path}", delete(files::delete_dir))
         // Full-text search
         .route("/search", get(search::search))
+        // Backlinks: notes that link to a given note
+        .route("/backlinks", get(notes::backlinks))
+        // Trash (deleted files and folders)
+        .route("/trash", get(notes::list_trash).delete(notes::empty_trash))
+        .route("/trash/{id}", delete(notes::delete_trash_item))
+        .route("/trash/{id}/restore", post(notes::restore_trash))
+        // Note history (previous versions)
+        .route("/history", get(notes::list_history))
+        .route("/history/version", get(notes::get_version))
+        .route("/history/restore", post(notes::restore_version))
+        // Running version + update availability
+        .route("/version", get(notes::version))
         // Session token for vault-asset image serving
         .route("/auth/session", post(assets::create_session))
         // Mutable UI settings

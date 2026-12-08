@@ -1,4 +1,4 @@
-use crate::{vault::DEFAULT_LARGE_FILE_THRESHOLD, AppState};
+use crate::{history::Snapshot, vault::DEFAULT_LARGE_FILE_THRESHOLD, AppState};
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -64,64 +64,77 @@ pub async fn get_file(
 }
 
 /// PUT /api/files/*path — create or overwrite a file.
+/// Saving a note keeps a (throttled) history version of its previous content.
 pub async fn put_file(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
     body: Bytes,
 ) -> Result<StatusCode, StatusCode> {
     state
-        .vault
-        .write_file(&path, &body)
-        .map(|_| {
-            // Update the search index for markdown files.
-            if path.ends_with(".md") {
-                if let Some(idx) = &state.search_index {
-                    if let Ok(content) = std::str::from_utf8(&body) {
-                        idx.update_file(&path, content);
-                    }
-                }
-            }
-            StatusCode::NO_CONTENT
-        })
+        .save_file(&path, &body, Snapshot::Throttled)
+        .map(|_| StatusCode::NO_CONTENT)
         .map_err(|e| {
             tracing::error!("put_file({path}) error: {e}");
             StatusCode::INTERNAL_SERVER_ERROR
         })
 }
 
-/// DELETE /api/files/*path — delete a file.
+/// DELETE /api/files/*path — move a file to the trash.
 pub async fn delete_file(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
 ) -> Result<StatusCode, StatusCode> {
-    state
+    trash_or_404(&state, &path)
+}
+
+/// DELETE /api/dirs/*path — move a folder (and everything in it) to the trash.
+pub async fn delete_dir(
+    State(state): State<Arc<AppState>>,
+    Path(path): Path<String>,
+) -> Result<StatusCode, StatusCode> {
+    let is_dir = state
         .vault
-        .delete_file(&path)
-        .map(|_| {
-            // Remove from search index.
-            if let Some(idx) = &state.search_index {
-                idx.delete_file(&path);
-            }
-            StatusCode::NO_CONTENT
-        })
+        .full_path(&path)
+        .map(|p| p.is_dir())
+        .unwrap_or(false);
+    if !is_dir {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    trash_or_404(&state, &path)
+}
+
+fn trash_or_404(state: &AppState, path: &str) -> Result<StatusCode, StatusCode> {
+    state
+        .trash_path(path)
+        .map(|_| StatusCode::NO_CONTENT)
         .map_err(|e| {
-            tracing::warn!("delete_file({path}) error: {e}");
+            tracing::warn!("trash({path}) error: {e}");
             StatusCode::NOT_FOUND
         })
 }
 
 /// POST /api/files/rename — rename or move a file or directory within the vault.
+///
+/// With `update_links` (default true), wiki-links that pointed at moved notes
+/// are rewritten. Responds with the notes whose links were updated.
 pub async fn rename_file(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<RenamePayload>,
-) -> Result<StatusCode, StatusCode> {
-    state
+) -> Result<impl IntoResponse, StatusCode> {
+    if state
         .vault
-        .rename(&payload.from, &payload.to)
-        .map(|_| StatusCode::NO_CONTENT)
+        .full_path(&payload.to)
+        .map(|p| p.exists())
+        .unwrap_or(false)
+    {
+        return Err(StatusCode::CONFLICT);
+    }
+    state
+        .rename_path(&payload.from, &payload.to, payload.update_links)
+        .map(|updated| Json(serde_json::json!({ "updated_links_in": updated })))
         .map_err(|e| {
             tracing::warn!("rename({} -> {}) error: {e}", payload.from, payload.to);
-            StatusCode::INTERNAL_SERVER_ERROR
+            StatusCode::BAD_REQUEST
         })
 }
 
@@ -129,19 +142,11 @@ pub async fn rename_file(
 pub struct RenamePayload {
     pub from: String,
     pub to: String,
+    /// Rewrite wiki-links that point at the moved note(s). Defaults to true.
+    #[serde(default = "default_true")]
+    pub update_links: bool,
 }
 
-/// DELETE /api/dirs/*path — recursively delete a directory and all its contents.
-pub async fn delete_dir(
-    State(state): State<Arc<AppState>>,
-    Path(path): Path<String>,
-) -> Result<StatusCode, StatusCode> {
-    state
-        .vault
-        .delete_dir(&path)
-        .map(|_| StatusCode::NO_CONTENT)
-        .map_err(|e| {
-            tracing::warn!("delete_dir({path}) error: {e}");
-            StatusCode::NOT_FOUND
-        })
+fn default_true() -> bool {
+    true
 }

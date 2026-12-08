@@ -1,4 +1,5 @@
 use crate::{
+    history::Snapshot,
     sync::{ConflictItem, DeleteItem, PushItem, PushResult, RejectedItem, SyncMeta, VaultSnapshot},
     AppState,
 };
@@ -18,13 +19,13 @@ use std::sync::Arc;
 pub async fn get_snapshot(
     State(state): State<Arc<AppState>>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let files = state
-        .vault
-        .list_files(crate::vault::DEFAULT_LARGE_FILE_THRESHOLD)
-        .map_err(|e| {
-            tracing::error!("snapshot error: {e}");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    // Always real SHA-256 (u64::MAX threshold): desktop clients compare these
+    // against SHA-256 values. Hashes are cached per (size, mtime), so large
+    // files are only read when they change.
+    let files = state.vault.list_files(u64::MAX).map_err(|e| {
+        tracing::error!("snapshot error: {e}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
     Ok(Json(VaultSnapshot {
         server_time: Utc::now().timestamp(),
@@ -69,12 +70,15 @@ pub async fn push_changes(
         if !item.last_synced_checksum.is_empty() {
             if let Ok(server_bytes) = state.vault.read_file(&item.path) {
                 let server_checksum = hex::encode(Sha256::digest(&server_bytes));
+                // Read this one file's mtime (not a whole-vault listing).
                 let server_modified = state
                     .vault
-                    .list_files(crate::vault::DEFAULT_LARGE_FILE_THRESHOLD)
+                    .full_path(&item.path)
                     .ok()
-                    .and_then(|fs| fs.into_iter().find(|f| f.path == item.path))
-                    .map(|f| f.modified)
+                    .and_then(|p| std::fs::metadata(p).ok())
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64)
                     .unwrap_or(0);
 
                 let server_changed = server_checksum != item.last_synced_checksum;
@@ -93,7 +97,9 @@ pub async fn push_changes(
         }
 
         // Accept the upsert
-        match state.vault.write_file(&item.path, &bytes) {
+        // A sync upsert overwrites whatever is on the server, so always keep
+        // the previous note content as a history version.
+        match state.save_file(&item.path, &bytes, Snapshot::Always) {
             Ok(_) => {
                 let written_checksum = hex::encode(Sha256::digest(&bytes));
                 SyncMeta::write(&state.vault, &item.path, &written_checksum, now);
@@ -109,7 +115,8 @@ pub async fn push_changes(
     }
 
     for item in payload.delete {
-        match state.vault.delete_file(&item.path) {
+        // Deletes from desktop clients go to the trash, like web deletes.
+        match state.trash_path(&item.path) {
             Ok(_) => {
                 SyncMeta::delete(&state.vault, &item.path);
                 accepted.push(item.path);

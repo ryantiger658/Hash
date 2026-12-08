@@ -11,11 +11,10 @@ use axum::{
 use hash_server::{
     config::{AuthConfig, Config, ServerConfig, UiConfig, VaultConfig},
     routes::build_router,
-    vault::Vault,
-    AppState, WebSession,
+    AppState,
 };
 use http_body_util::BodyExt;
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -43,15 +42,28 @@ fn make_app_with_redirect(
     oidc_redirect_url: Option<&str>,
 ) -> (Router, TempDir, Arc<AppState>) {
     let dir = tempfile::tempdir().unwrap();
-    let config = Config {
+    let config = test_config(&dir, api_key, oidc_redirect_url);
+    // Use no search index in unit tests so the linear-scan fallback runs.
+    // Tantivy-specific behavior is covered by search_tantivy_* tests and E2E.
+    let state = hash_server::build_state(config, false);
+    (build_router(state.clone()), dir, state)
+}
+
+/// Config for a test server backed by `dir`. Update checks are off so tests
+/// never contact GitHub.
+fn test_config(dir: &TempDir, api_key: &str, oidc_redirect_url: Option<&str>) -> Config {
+    Config {
         server: ServerConfig {
             host: "127.0.0.1".into(),
             port: 3535,
             public_url: Some("https://notes.example.test".into()),
+            update_check: false,
         },
         vault: VaultConfig {
             path: dir.path().to_str().unwrap().into(),
             poll_interval_secs: 30,
+            trash_retention_days: 30,
+            history_max_versions: 50,
         },
         auth: AuthConfig {
             api_key: api_key.into(),
@@ -62,21 +74,7 @@ fn make_app_with_redirect(
             oidc_scopes: "openid profile email".into(),
         },
         ui: UiConfig::default(),
-    };
-    let vault = Vault::new(&config.vault.path, false);
-    let ui_settings = hash_server::config::UiSettings::load_from_vault(&vault, &config.ui);
-    let state = Arc::new(AppState {
-        config,
-        vault,
-        ui_settings: std::sync::Arc::new(std::sync::RwLock::new(ui_settings)),
-        tokens: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        oidc_flows: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        web_sessions: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        // Use None in unit tests so the linear-scan fallback runs.
-        // Tantivy-specific behavior is covered by search_tantivy_* tests and E2E.
-        search_index: None,
-    });
-    (build_router(state.clone()), dir, state)
+    }
 }
 
 /// Build an authenticated GET request.
@@ -220,13 +218,7 @@ async fn auth_status_reports_oidc_disabled_without_configuration() {
 #[tokio::test]
 async fn oidc_web_session_cookie_authenticates_protected_routes() {
     let (app, _dir, state) = make_app_with_state(TEST_KEY);
-    state.web_sessions.lock().unwrap().insert(
-        "test-session".into(),
-        WebSession {
-            subject: "user-123".into(),
-            created: Instant::now(),
-        },
-    );
+    state.web_sessions.insert("test-session", "user-123");
 
     let res = app
         .oneshot(
@@ -248,13 +240,7 @@ async fn oidc_https_session_uses_host_prefixed_cookie() {
         TEST_KEY,
         Some("https://notes.example.test/api/auth/oidc/callback"),
     );
-    state.web_sessions.lock().unwrap().insert(
-        "test-session".into(),
-        WebSession {
-            subject: "user-123".into(),
-            created: Instant::now(),
-        },
-    );
+    state.web_sessions.insert("test-session", "user-123");
 
     let res = app
         .clone()
@@ -334,13 +320,7 @@ async fn auth_status_expires_stale_https_session_cookie_after_restart() {
 #[tokio::test]
 async fn auth_status_keeps_valid_session_cookie() {
     let (app, _dir, state) = make_app_with_state(TEST_KEY);
-    state.web_sessions.lock().unwrap().insert(
-        "test-session".into(),
-        WebSession {
-            subject: "user-123".into(),
-            created: Instant::now(),
-        },
-    );
+    state.web_sessions.insert("test-session", "user-123");
 
     let res = app
         .oneshot(
@@ -369,13 +349,7 @@ async fn auth_status_keeps_valid_session_cookie() {
 #[tokio::test]
 async fn legacy_oidc_cookie_is_not_accepted() {
     let (app, _dir, state) = make_app_with_state(TEST_KEY);
-    state.web_sessions.lock().unwrap().insert(
-        "test-session".into(),
-        WebSession {
-            subject: "user-123".into(),
-            created: Instant::now(),
-        },
-    );
+    state.web_sessions.insert("test-session", "user-123");
 
     let res = app
         .oneshot(
@@ -394,13 +368,7 @@ async fn legacy_oidc_cookie_is_not_accepted() {
 #[tokio::test]
 async fn logout_revokes_oidc_web_session_and_expires_cookie() {
     let (app, _dir, state) = make_app_with_state(TEST_KEY);
-    state.web_sessions.lock().unwrap().insert(
-        "test-session".into(),
-        WebSession {
-            subject: "user-123".into(),
-            created: Instant::now(),
-        },
-    );
+    state.web_sessions.insert("test-session", "user-123");
 
     let res = app
         .clone()
@@ -466,13 +434,7 @@ async fn mcp_requires_bearer_authentication() {
 #[tokio::test]
 async fn mcp_rejects_oidc_web_session_cookie() {
     let (app, _dir, state) = make_app_with_state(TEST_KEY);
-    state.web_sessions.lock().unwrap().insert(
-        "test-session".into(),
-        WebSession {
-            subject: "user-123".into(),
-            created: Instant::now(),
-        },
-    );
+    state.web_sessions.insert("test-session", "user-123");
     let res = app
         .oneshot(
             Request::builder()
@@ -1004,7 +966,7 @@ async fn rename_file_moves_content() {
         ))
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(res.status(), StatusCode::OK);
 
     // Old path gone
     let old = app
@@ -1036,7 +998,7 @@ async fn rename_into_subdirectory() {
         ))
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(res.status(), StatusCode::OK);
 
     let moved = app
         .oneshot(auth_get("/api/files/archive/note.md"))
@@ -1070,7 +1032,7 @@ async fn rename_file_with_spaces_and_dots() {
         ))
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(res.status(), StatusCode::OK);
 
     // New path exists
     let new = app
@@ -1505,4 +1467,460 @@ async fn push_accepted_when_last_synced_checksum_matches_server() {
         .as_array()
         .unwrap()
         .contains(&serde_json::json!("synced.md")));
+}
+
+// ── v0.0.14: trash, history, backlinks, rename links, sessions, health ───────
+
+/// PUT with an owned body (auth_put needs a 'static str).
+async fn put(app: &Router, path: &str, body: impl Into<String>) {
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri(format!("/api/files/{path}").replace(' ', "%20"))
+                .header("Authorization", format!("Bearer {TEST_KEY}"))
+                .body(Body::from(body.into()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT, "PUT {path}");
+}
+
+async fn get_text(app: &Router, uri: &str) -> (StatusCode, String) {
+    let res = app
+        .clone()
+        .oneshot(auth_get(&uri.replace(' ', "%20")))
+        .await
+        .unwrap();
+    let status = res.status();
+    (status, body_string(res).await)
+}
+
+async fn get_json(app: &Router, uri: &str) -> serde_json::Value {
+    let res = app
+        .clone()
+        .oneshot(auth_get(&uri.replace(' ', "%20")))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK, "GET {uri}");
+    body_json(res).await
+}
+
+async fn send(app: &Router, req: Request<Body>) -> (StatusCode, serde_json::Value) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let text = body_string(res).await;
+    (
+        status,
+        serde_json::from_str(&text).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn delete_moves_file_to_trash_and_restore_brings_it_back() {
+    let (app, _dir) = make_app();
+    put(&app, "notes/keep.md", "precious").await;
+
+    let (status, _) = send(&app, auth_delete("/api/files/notes/keep.md")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        get_text(&app, "/api/files/notes/keep.md").await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let trash = get_json(&app, "/api/trash").await;
+    let items = trash["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["original_path"], "notes/keep.md");
+    assert_eq!(items[0]["is_dir"], false);
+    assert_eq!(trash["retention_days"], 30);
+
+    let id = items[0]["id"].as_str().unwrap();
+    let (status, body) = send(
+        &app,
+        auth_post_json(&format!("/api/trash/{id}/restore"), serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["restored_path"], "notes/keep.md");
+    assert_eq!(
+        get_text(&app, "/api/files/notes/keep.md").await.1,
+        "precious"
+    );
+    assert!(get_json(&app, "/api/trash").await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn delete_folder_moves_whole_tree_to_trash() {
+    let (app, _dir) = make_app();
+    put(&app, "proj/a.md", "a").await;
+    put(&app, "proj/sub/b.md", "b").await;
+
+    let (status, _) = send(&app, auth_delete("/api/dirs/proj")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let files = get_json(&app, "/api/files").await;
+    assert!(
+        files.as_array().unwrap().is_empty(),
+        "trash must not be listed: {files}"
+    );
+
+    let trash = get_json(&app, "/api/trash").await;
+    assert_eq!(trash["items"][0]["is_dir"], true);
+    let id = trash["items"][0]["id"].as_str().unwrap().to_string();
+    send(
+        &app,
+        auth_post_json(&format!("/api/trash/{id}/restore"), serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(get_text(&app, "/api/files/proj/sub/b.md").await.1, "b");
+}
+
+#[tokio::test]
+async fn trash_delete_forever_and_empty() {
+    let (app, _dir) = make_app();
+    for name in ["one.md", "two.md", "three.md"] {
+        put(&app, name, "x").await;
+        send(&app, auth_delete(&format!("/api/files/{name}"))).await;
+    }
+    let items = get_json(&app, "/api/trash").await["items"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let id = items[0]["id"].as_str().unwrap();
+    assert_eq!(
+        send(&app, auth_delete(&format!("/api/trash/{id}"))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        get_json(&app, "/api/trash").await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let (status, body) = send(&app, auth_delete("/api/trash")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["deleted"], 2);
+    assert!(get_json(&app, "/api/trash").await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // Unknown or malicious ids are rejected.
+    assert_eq!(
+        send(&app, auth_delete("/api/trash/does-not-exist")).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn sync_push_delete_goes_to_trash() {
+    let (app, _dir) = make_app();
+    put(&app, "synced.md", "from desktop").await;
+    let (status, body) = send(
+        &app,
+        auth_post_json(
+            "/api/sync/push",
+            serde_json::json!({ "delete": [{ "path": "synced.md" }] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["accepted"], serde_json::json!(["synced.md"]));
+    let trash = get_json(&app, "/api/trash").await;
+    assert_eq!(trash["items"][0]["original_path"], "synced.md");
+}
+
+#[tokio::test]
+async fn history_keeps_one_version_per_session_and_restores() {
+    let (app, _dir) = make_app();
+    put(&app, "h.md", "v1").await;
+    put(&app, "h.md", "v2").await; // keeps v1
+    put(&app, "h.md", "v3").await; // same session: throttled
+
+    let versions = get_json(&app, "/api/history?path=h.md").await["versions"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(versions.len(), 1);
+    let id = versions[0]["id"].as_i64().unwrap();
+    let (status, text) = get_text(&app, &format!("/api/history/version?path=h.md&id={id}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(text, "v1");
+
+    let (status, _) = send(
+        &app,
+        auth_post_json(
+            "/api/history/restore",
+            serde_json::json!({ "path": "h.md", "id": id }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(get_text(&app, "/api/files/h.md").await.1, "v1");
+    // Restoring keeps the replaced content (v3) as a version.
+    let versions = get_json(&app, "/api/history?path=h.md").await;
+    let newest = versions["versions"][0]["id"].as_i64().unwrap();
+    assert_eq!(
+        get_text(&app, &format!("/api/history/version?path=h.md&id={newest}"))
+            .await
+            .1,
+        "v3"
+    );
+}
+
+#[tokio::test]
+async fn sync_push_overwrite_always_keeps_a_version() {
+    let (app, _dir) = make_app();
+    put(&app, "s.md", "server v1").await;
+    put(&app, "s.md", "server v2").await; // version: server v1
+    let content = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "desktop");
+    send(
+        &app,
+        auth_post_json(
+            "/api/sync/push",
+            serde_json::json!({ "upsert": [{ "path": "s.md", "content": content }] }),
+        ),
+    )
+    .await;
+    let versions = get_json(&app, "/api/history?path=s.md").await;
+    assert_eq!(versions["versions"].as_array().unwrap().len(), 2);
+    let newest = versions["versions"][0]["id"].as_i64().unwrap();
+    assert_eq!(
+        get_text(&app, &format!("/api/history/version?path=s.md&id={newest}"))
+            .await
+            .1,
+        "server v2"
+    );
+}
+
+#[tokio::test]
+async fn history_rejects_path_traversal() {
+    let (app, _dir) = make_app();
+    let (status, _) = get_text(&app, "/api/history?path=../.mdkb/sessions.json").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn backlinks_list_linking_notes_with_context() {
+    let (app, _dir) = make_app();
+    put(
+        &app,
+        "topics/Rust.md",
+        "---\naliases: [rustlang]\n---\n# Rust",
+    )
+    .await;
+    put(&app, "daily.md", "Learned about [[Rust]] today.\n").await;
+    put(&app, "other.md", "Via alias: [[rustlang|the language]]").await;
+    put(&app, "code.md", "```\n[[Rust]]\n```\n").await;
+
+    let body = get_json(&app, "/api/backlinks?path=topics/Rust.md").await;
+    let links = body["backlinks"].as_array().unwrap();
+    let sources: Vec<&str> = links
+        .iter()
+        .map(|l| l["source"].as_str().unwrap())
+        .collect();
+    assert_eq!(sources, vec!["daily.md", "other.md"]);
+    assert_eq!(links[0]["contexts"][0], "Learned about [[Rust]] today.");
+
+    // Deleting a linking note removes it from backlinks.
+    send(&app, auth_delete("/api/files/daily.md")).await;
+    let body = get_json(&app, "/api/backlinks?path=topics/Rust.md").await;
+    assert_eq!(body["backlinks"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn rename_rewrites_links_and_keeps_history() {
+    let (app, _dir) = make_app();
+    put(&app, "Old Name.md", "# Target").await;
+    put(&app, "a.md", "See [[Old Name]] and [[Old Name|label]].").await;
+    put(&app, "b.md", "```\n[[Old Name]]\n```\n").await;
+
+    let (status, body) = send(
+        &app,
+        auth_post_json(
+            "/api/files/rename",
+            serde_json::json!({ "from": "Old Name.md", "to": "notes/New Name.md" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["updated_links_in"], serde_json::json!(["a.md"]));
+    assert_eq!(
+        get_text(&app, "/api/files/a.md").await.1,
+        "See [[New Name]] and [[New Name|label]]."
+    );
+    assert_eq!(
+        get_text(&app, "/api/files/b.md").await.1,
+        "```\n[[Old Name]]\n```\n"
+    );
+    // The rewritten note keeps its pre-rewrite content as a version.
+    let versions = get_json(&app, "/api/history?path=a.md").await;
+    assert_eq!(versions["versions"].as_array().unwrap().len(), 1);
+    // Backlinks follow the new path.
+    let links = get_json(&app, "/api/backlinks?path=notes/New Name.md").await;
+    assert_eq!(links["backlinks"][0]["source"], "a.md");
+}
+
+#[tokio::test]
+async fn folder_rename_rewrites_path_links_and_opt_out_skips() {
+    let (app, _dir) = make_app();
+    put(&app, "proj/spec.md", "spec").await;
+    put(&app, "index.md", "[[proj/spec]]").await;
+
+    send(
+        &app,
+        auth_post_json(
+            "/api/files/rename",
+            serde_json::json!({ "from": "proj", "to": "archive/proj" }),
+        ),
+    )
+    .await;
+    assert_eq!(
+        get_text(&app, "/api/files/index.md").await.1,
+        "[[archive/proj/spec]]"
+    );
+
+    let (_, body) = send(
+        &app,
+        auth_post_json(
+            "/api/files/rename",
+            serde_json::json!({ "from": "archive/proj/spec.md", "to": "spec2.md", "update_links": false }),
+        ),
+    )
+    .await;
+    assert_eq!(body["updated_links_in"], serde_json::json!([]));
+    assert_eq!(
+        get_text(&app, "/api/files/index.md").await.1,
+        "[[archive/proj/spec]]"
+    );
+}
+
+#[tokio::test]
+async fn rename_onto_existing_path_is_a_conflict() {
+    let (app, _dir) = make_app();
+    put(&app, "a.md", "a").await;
+    put(&app, "b.md", "b").await;
+    let (status, _) = send(
+        &app,
+        auth_post_json(
+            "/api/files/rename",
+            serde_json::json!({ "from": "a.md", "to": "b.md" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(get_text(&app, "/api/files/b.md").await.1, "b");
+}
+
+#[tokio::test]
+async fn health_is_public_and_version_reports_current() {
+    let (app, _dir) = make_app();
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = body_json(res).await;
+    assert_eq!(body["status"], "ok");
+    assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+
+    // update_check is off in tests: no GitHub call, no update.
+    let v = get_json(&app, "/api/version").await;
+    assert_eq!(v["current"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(v["update_available"], false);
+    assert!(v["latest"].is_null());
+}
+
+#[tokio::test]
+async fn browser_sessions_survive_a_server_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = hash_server::build_state(test_config(&dir, TEST_KEY, None), false);
+    first.web_sessions.insert("persisted-session", "user-1");
+    drop(first);
+
+    // A fresh state over the same vault = a restarted server.
+    let app = build_router(hash_server::build_state(
+        test_config(&dir, TEST_KEY, None),
+        false,
+    ));
+    let res = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/files")
+                .header("Cookie", "hash-session-v2=persisted-session")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn sync_snapshot_reports_sha256_for_large_files() {
+    use sha2::{Digest, Sha256};
+    let (app, _dir) = make_app();
+    // Larger than the 512 KiB large-file threshold.
+    let big = "x".repeat(600 * 1024);
+    put(&app, "big.txt", big.clone()).await;
+    let snapshot = get_json(&app, "/api/sync/snapshot").await;
+    let entry = snapshot["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == "big.txt")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        entry["checksum"],
+        hex::encode(Sha256::digest(big.as_bytes()))
+    );
+}
+
+#[tokio::test]
+async fn sync_push_and_rename_update_the_search_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = hash_server::build_state(test_config(&dir, TEST_KEY, None), true);
+    let app = build_router(state);
+    let content = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, "zebrafish");
+    send(
+        &app,
+        auth_post_json(
+            "/api/sync/push",
+            serde_json::json!({ "upsert": [{ "path": "pushed.md", "content": content }] }),
+        ),
+    )
+    .await;
+    let hits = get_json(&app, "/api/search?q=zebrafish").await;
+    assert_eq!(hits["results"][0]["path"], "pushed.md");
+
+    send(
+        &app,
+        auth_post_json(
+            "/api/files/rename",
+            serde_json::json!({ "from": "pushed.md", "to": "moved.md" }),
+        ),
+    )
+    .await;
+    let hits = get_json(&app, "/api/search?q=zebrafish").await;
+    let paths: Vec<&str> = hits["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, vec!["moved.md"]);
 }

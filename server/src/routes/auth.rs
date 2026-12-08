@@ -1,4 +1,4 @@
-use crate::{AppState, OidcFlow, WebSession};
+use crate::{AppState, OidcFlow};
 use axum::{
     extract::{Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
@@ -20,7 +20,7 @@ use std::{
 use uuid::Uuid;
 
 const FLOW_TTL: Duration = Duration::from_secs(600);
-const SESSION_TTL: Duration = Duration::from_secs(86_400);
+const SESSION_TTL: Duration = Duration::from_secs(crate::sessions::SESSION_TTL_SECS as u64);
 const SECURE_SESSION_COOKIE: &str = "__Host-hash-session-v2";
 const LOCAL_SESSION_COOKIE: &str = "hash-session-v2";
 const LEGACY_SESSION_COOKIE: &str = "hash-session";
@@ -139,17 +139,10 @@ pub async fn oidc_callback(
             StatusCode::UNAUTHORIZED
         })?;
     let session_id = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    // Persisted (hashed) so the session survives server restarts.
     state
         .web_sessions
-        .lock()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .insert(
-            session_id.clone(),
-            WebSession {
-                subject: claims.subject().as_str().to_string(),
-                created: Instant::now(),
-            },
-        );
+        .insert(&session_id, claims.subject().as_str());
     let secure = uses_secure_cookie(&state);
     let cookie = session_cookie(&state, &session_id);
     let mut response = Redirect::to("/").into_response();
@@ -175,9 +168,9 @@ pub async fn auth_status(
         &mut response,
         &expired_cookie(LEGACY_SESSION_COOKIE, uses_secure_cookie(&state)),
     )?;
-    // Sessions live only in this process. After a restart, the browser can
-    // still hold a cookie whose server-side session no longer exists. Clear it
-    // immediately so the next login starts from a known-clean state.
+    // A cookie can outlive its server-side session (expired, logged out
+    // elsewhere, or sessions.json removed). Clear it immediately so the next
+    // login starts from a known-clean state.
     if current_cookie_present && !authenticated {
         append_set_cookie(
             &mut response,
@@ -188,11 +181,9 @@ pub async fn auth_status(
 }
 
 pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    if let Ok(mut sessions) = state.web_sessions.lock() {
-        for name in [session_cookie_name(&state), LEGACY_SESSION_COOKIE] {
-            if let Some(id) = cookie_value(&headers, name) {
-                sessions.remove(id);
-            }
+    for name in [session_cookie_name(&state), LEGACY_SESSION_COOKIE] {
+        if let Some(id) = cookie_value(&headers, name) {
+            state.web_sessions.remove(id);
         }
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
@@ -246,11 +237,7 @@ fn valid_session(state: &AppState, headers: &HeaderMap) -> bool {
     let Some(id) = cookie_value(headers, session_cookie_name(state)) else {
         return false;
     };
-    let Ok(mut sessions) = state.web_sessions.lock() else {
-        return false;
-    };
-    sessions.retain(|_, session| session.created.elapsed() < SESSION_TTL);
-    sessions.contains_key(id)
+    state.web_sessions.is_valid(id)
 }
 
 fn uses_secure_cookie(state: &AppState) -> bool {

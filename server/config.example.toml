@@ -34,6 +34,10 @@ port = 3535
 # Leave commented out when accessing #ash directly by host and port.
 # public_url = "https://notes.example.com"
 
+# Check GitHub (at most once a day) for a newer #ash release and show an
+# "update available" link in the UI. Set to false to never contact GitHub.
+update_check = true
+
 [vault]
 # Absolute path to the markdown vault directory.
 # In Docker, mount your SMB share here.
@@ -42,6 +46,13 @@ path = "/vault"
 # How often to poll the vault directory for changes (in seconds).
 # inotify is unreliable over SMB, so polling is used instead.
 poll_interval_secs = 30
+
+# Deleted files and folders go to .mdkb/trash/ and can be restored.
+# Items older than this many days are purged automatically. 0 = keep forever.
+trash_retention_days = 30
+
+# Previous versions of each note kept in .mdkb/history/. 0 disables history.
+history_max_versions = 50
 
 [ui]
 # Accent color applied throughout the web and desktop UI. Any valid CSS hex color.

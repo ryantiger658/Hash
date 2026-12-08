@@ -61,4 +61,9 @@ ENV HASH_CONFIG=/app/config.toml
 
 EXPOSE 3535
 
+# The image has no shell, curl or wget, so the server binary checks itself:
+# `hash-server healthcheck` requests GET /api/health on localhost.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["/app/hash-server", "healthcheck"]
+
 ENTRYPOINT ["/app/hash-server"]
