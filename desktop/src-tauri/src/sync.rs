@@ -1,11 +1,11 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use tauri::Manager;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::Manager;
 use walkdir::WalkDir;
 
 // ── Shared state ──────────────────────────────────────────────────────────────
@@ -103,9 +103,8 @@ pub async fn resolve_conflict(path: String, resolution: String) -> Result<(), St
         .ok_or_else(|| format!("No stored conflict for: {path}"))?
         .clone();
 
-    let chosen_checksum: String;
-
-    if resolution == "server" {
+    // The checksum of whichever side wins becomes the new sync baseline.
+    let chosen_checksum = if resolution == "server" {
         // Write server content to local file so local matches server
         let bytes = conflict.server_content.as_bytes();
         let full_path = vault_path.join(&path);
@@ -113,7 +112,7 @@ pub async fn resolve_conflict(path: String, resolution: String) -> Result<(), St
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         std::fs::write(&full_path, bytes).map_err(|e| e.to_string())?;
-        chosen_checksum = conflict.server_checksum.clone();
+        conflict.server_checksum.clone()
     } else {
         // "local" — push the local file to the server (bypasses conflict detection)
         let full_path = vault_path.join(&path);
@@ -135,8 +134,8 @@ pub async fn resolve_conflict(path: String, resolution: String) -> Result<(), St
             .error_for_status()
             .map_err(|e| format!("server: {e}"))?;
 
-        chosen_checksum = checksum;
-    }
+        checksum
+    };
 
     write_sync_meta(&vault_path, &path, &chosen_checksum, unix_now());
     delete_conflict(&vault_path, &path);
@@ -360,7 +359,10 @@ pub async fn run_sync(
             content,
             checksum,
             modified: local.modified,
-            last_synced_checksum: meta.as_ref().map(|m| m.last_synced_checksum.clone()).unwrap_or_default(),
+            last_synced_checksum: meta
+                .as_ref()
+                .map(|m| m.last_synced_checksum.clone())
+                .unwrap_or_default(),
             last_synced_timestamp: meta.as_ref().map(|m| m.last_synced_timestamp).unwrap_or(0),
         });
     }
@@ -386,7 +388,10 @@ pub async fn run_sync(
                 }
                 for conflict in &push_result.conflicts {
                     result.conflicts += 1;
-                    tracing::warn!("Conflict on '{}': stored for user resolution", conflict.path);
+                    tracing::warn!(
+                        "Conflict on '{}': stored for user resolution",
+                        conflict.path
+                    );
 
                     // Read local content for display in the conflict panel
                     let local_content = local_map
@@ -401,13 +406,16 @@ pub async fn run_sync(
                         .and_then(|b| String::from_utf8(b).ok())
                         .unwrap_or_default();
 
-                    write_conflict(vault_path, &PendingConflict {
-                        path: conflict.path.clone(),
-                        local_content,
-                        server_content,
-                        server_checksum: conflict.server_checksum.clone(),
-                        detected_at: unix_now(),
-                    });
+                    write_conflict(
+                        vault_path,
+                        &PendingConflict {
+                            path: conflict.path.clone(),
+                            local_content,
+                            server_content,
+                            server_checksum: conflict.server_checksum.clone(),
+                            detected_at: unix_now(),
+                        },
+                    );
                 }
                 for rejected in &push_result.rejected {
                     result
@@ -699,7 +707,7 @@ fn read_all_conflicts(vault_path: &Path) -> Vec<PendingConflict> {
     let mut result = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten() {
-            if entry.path().extension().map_or(false, |e| e == "json") {
+            if entry.path().extension().is_some_and(|e| e == "json") {
                 if let Ok(text) = std::fs::read_to_string(entry.path()) {
                     if let Ok(c) = serde_json::from_str::<PendingConflict>(&text) {
                         result.push(c);
@@ -723,7 +731,7 @@ fn count_conflicts(vault_path: &Path) -> u32 {
     std::fs::read_dir(&dir)
         .map(|e| {
             e.flatten()
-                .filter(|e| e.path().extension().map_or(false, |x| x == "json"))
+                .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
                 .count() as u32
         })
         .unwrap_or(0)

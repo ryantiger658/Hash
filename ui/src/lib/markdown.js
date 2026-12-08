@@ -71,10 +71,22 @@ const wikiLinkExtension = {
 // ── Hex color swatch in inline code ──────────────────────────────────────────
 const HEX_RE = /^#[0-9a-fA-F]{3,8}$/
 
+// ── HTML escaping ────────────────────────────────────────────────────────────
+// Since marked v13, custom renderers receive raw (unescaped) token text, so we
+// escape anything we interpolate into HTML ourselves.
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
 // ── Shared renderer options (code blocks, inline code) ───────────────────────
+// Each renderer receives a single token object (marked v13+ API).
 const baseRenderer = {
   // Fenced code blocks: mermaid diagrams or syntax highlight with hljs
-  code(text, lang) {
+  code({ text, lang }) {
     const safeText = text ?? ''
     const language = (lang ?? '').split(/\s+/)[0]
     if (language === 'mermaid') {
@@ -95,11 +107,11 @@ const baseRenderer = {
     return `<pre><code class="hljs">${escaped}</code></pre>`
   },
   // Inline code: add color chip for hex colors
-  codespan(text) {
+  codespan({ text }) {
     if (HEX_RE.test(text)) {
       return `<code><span class="color-chip" style="background:${text}"></span>${text}</code>`
     }
-    return `<code>${text}</code>`
+    return `<code>${escapeHtml(text)}</code>`
   },
 }
 
@@ -156,10 +168,10 @@ export function renderMarkdown(md, notePath = '', token = '') {
     extensions: [wikiLinkExtension],
     renderer: {
       ...baseRenderer,
-      image(href, title, text) {
+      image({ href, title, text }) {
         const src = resolveAssetUrl(href, noteDir, token)
-        const titleAttr = title ? ` title="${title}"` : ''
-        return `<img src="${src}" alt="${text ?? ''}"${titleAttr} loading="lazy">`
+        const titleAttr = title ? ` title="${escapeHtml(title)}"` : ''
+        return `<img src="${escapeHtml(src)}" alt="${escapeHtml(text)}"${titleAttr} loading="lazy">`
       },
     },
   })

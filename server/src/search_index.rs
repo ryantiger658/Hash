@@ -188,7 +188,8 @@ impl SearchIndex {
 
         // Fetch enough to cover offset + limit; we filter by path_prefix afterwards.
         let fetch = (offset + limit).max(100);
-        let Ok(top_docs) = searcher.search(&*query, &TopDocs::with_limit(fetch)) else {
+        let Ok(top_docs) = searcher.search(&*query, &TopDocs::with_limit(fetch).order_by_score())
+        else {
             return SearchResponse {
                 total: 0,
                 results: vec![],

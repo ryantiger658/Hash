@@ -27,18 +27,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/auth/oidc/callback", get(auth::oidc_callback))
         .route("/auth/logout", post(auth::logout))
         // Vault assets use session-token auth (query param) so <img> tags work
-        .route("/vault-asset/*path", get(assets::get_vault_asset));
+        .route("/vault-asset/{*path}", get(assets::get_vault_asset));
 
     // Protected routes — API key or verified browser OIDC session required.
     let protected_api = Router::new()
         // Vault file operations
         .route("/files", get(files::list_files))
-        .route("/checksum/*path", get(files::get_file_checksum))
-        .route("/files/*path", get(files::get_file))
-        .route("/files/*path", put(files::put_file))
-        .route("/files/*path", delete(files::delete_file))
+        .route("/checksum/{*path}", get(files::get_file_checksum))
+        .route("/files/{*path}", get(files::get_file))
+        .route("/files/{*path}", put(files::put_file))
+        .route("/files/{*path}", delete(files::delete_file))
         .route("/files/rename", post(files::rename_file))
-        .route("/dirs/*path", delete(files::delete_dir))
+        .route("/dirs/{*path}", delete(files::delete_dir))
         // Full-text search
         .route("/search", get(search::search))
         // Session token for vault-asset image serving

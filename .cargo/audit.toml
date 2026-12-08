@@ -1,0 +1,13 @@
+# cargo-audit configuration — reviewed advisory exceptions.
+# Each ignore must explain why it does not affect #ash and when to revisit it.
+
+[advisories]
+ignore = [
+    # RUSTSEC-2023-0071 — `rsa` "Marvin Attack" timing side channel.
+    # Pulled in by `openidconnect` 4.1 (latest), which pins rsa 0.9.
+    # The attack recovers a key by timing RSA *private-key* decryption/signing.
+    # We only use RSA to *verify* the identity provider's ID-token signatures
+    # with its public key, so there is no private-key operation to attack.
+    # Revisit when openidconnect moves to rsa >= 0.10.
+    "RUSTSEC-2023-0071",
+]

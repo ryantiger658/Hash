@@ -4,6 +4,30 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 
 ---
 
+## [v0.0.13] — 2026-12-08
+
+### Security
+
+- **Dependency refresh across the whole stack.** `cargo audit` and `npm audit` now report zero known vulnerabilities in the server, desktop, web UI, and E2E packages (previously 26 server, 25 desktop, and 36 UI advisories). Notable patched crates: `rustls`, `rustls-webpki`, `webpki-roots`, `serde_json`, `url`, `quinn-proto`, `zstd`, `tokio`, `cookie`, `quick-xml`; notable patched npm packages: `dompurify`, `mermaid`, `vite`, `svelte`, `cross-spawn`, `lodash`, `postcss`.
+- **Reviewed exception:** `RUSTSEC-2023-0071` (`rsa` timing side channel) is ignored in `.cargo/audit.toml`. It comes from `openidconnect` (already latest) and only affects RSA private-key operations; #ash only verifies ID-token signatures with the provider's public key.
+
+### Upgrades
+
+- **Server:** axum 0.8, tower-http 0.7, Tantivy 0.27, thiserror 2, toml 1. Existing search indexes open without a rebuild (verified by upgrading a v0.0.12 index in place).
+- **Web UI:** Svelte 5, Vite 8, `@sveltejs/vite-plugin-svelte` 7, `vite-plugin-pwa` 2, marked 18, mermaid 12, DOMPurify 3.5. Markdown renderers were ported to marked's token-object API and now escape inline-code, image alt, and image title text explicitly.
+- **Desktop:** Tauri 2.13, toml 1, dirs 7; removed unused `tracing-subscriber`.
+- **CI:** Node 24 (Node 20 is end-of-life); all GitHub Actions moved to their current Node 24 majors. Desktop builds now upload into the release by ID so `tauri-action` v1 cannot overwrite the release notes.
+
+### Bug Fixes
+
+- **OIDC login through the service worker** — The PWA navigation fallback no longer intercepts `/api/` and `/mcp` page loads, so the OIDC login redirect reaches the identity provider instead of the cached app shell.
+
+### Tests
+
+- Added a Playwright test covering the custom markdown renderers (highlighted code blocks, inline code, hex color chips, images, wiki-links).
+
+---
+
 ## [v0.0.12] — 2026-07-18
 
 ### Bug Fixes

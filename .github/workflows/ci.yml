@@ -22,7 +22,7 @@ jobs:
         working-directory: server
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust (stable + components)
         uses: dtolnay/rust-toolchain@stable
@@ -53,11 +53,11 @@ jobs:
         working-directory: ui
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
@@ -70,7 +70,7 @@ jobs:
           BUILD_TARGET: server
 
       # Upload the compiled UI so the Docker build job can use it without rebuilding.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ui-dist
           path: server/static/
@@ -88,7 +88,7 @@ jobs:
         working-directory: desktop/src-tauri
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -122,18 +122,18 @@ jobs:
       packages: write   # required to push to ghcr.io
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up QEMU (for ARM cross-build)
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GitHub Container Registry
         # Only push on tags — just build on PRs and main branch pushes.
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -141,7 +141,7 @@ jobs:
 
       - name: Extract metadata (tags, labels)
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -151,7 +151,7 @@ jobs:
             type=sha,prefix=sha-
 
       - name: Build (and push on tags)
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile
@@ -172,14 +172,14 @@ jobs:
       security-events: write   # upload SARIF to GitHub Security tab
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       # Build the image locally so Grype can scan it — no push needed
       - name: Build image for scanning
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile
@@ -190,7 +190,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Scan image with Grype
-        uses: anchore/scan-action@v4
+        uses: anchore/scan-action@v7
         id: grype
         env:
           GRYPE_DB_VALIDATE_AGE: "false"   # allow CI runners to use cached DB
@@ -214,7 +214,7 @@ jobs:
     needs: [server-lint-test, ui-build, desktop-check]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -222,9 +222,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: e2e/package-lock.json
 
@@ -233,7 +233,7 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
 
       # Download the pre-built UI from the ui-build job
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ui-dist
           path: server/static/
@@ -261,7 +261,7 @@ jobs:
 
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: e2e/playwright-report/
@@ -279,9 +279,12 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
+    # Expose the release ID so desktop-build uploads into this exact release.
+    outputs:
+      release_id: ${{ steps.gh_release.outputs.id }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Extract changelog for this version
         id: changelog
@@ -293,7 +296,8 @@ jobs:
           printf 'notes<<%s\n%s\n%s\n' "EOF" "$NOTES" "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        id: gh_release
+        uses: softprops/action-gh-release@v3
         with:
           name: "#ash ${{ github.ref_name }}"
           body: |
@@ -339,11 +343,11 @@ jobs:
     runs-on: ${{ matrix.platform }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
@@ -377,10 +381,14 @@ jobs:
         run: npm ci
 
       - name: Build and upload desktop binaries
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: desktop
-          tagName: ${{ github.ref_name }}
+          # Pass the release ID (not tagName): tauri-action v1 rewrites the
+          # name/body of an existing release found by tag, which would blank
+          # the changelog notes written by the release job. With releaseId it
+          # only uploads assets.
+          releaseId: ${{ needs.release.outputs.release_id }}
           args: ${{ matrix.args }}
