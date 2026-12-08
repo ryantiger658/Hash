@@ -21,6 +21,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 ### Bug Fixes
 
 - **OIDC login through the service worker** — The PWA navigation fallback no longer intercepts `/api/` and `/mcp` page loads, so the OIDC login redirect reaches the identity provider instead of the cached app shell.
+- **Local Docker builds** — Added `.dockerignore`. Local `docker build` previously copied the host's `node_modules` into the image and failed in the Vite build; it also sent `target/`, local `config.toml` and the local vault to the Docker daemon.
 
 ### Tests
 

@@ -1,0 +1,31 @@
+# Keep the Docker build context to what docker/Dockerfile actually COPYs.
+# Without this, local builds send the whole repo (13 GB of target/, Mac
+# node_modules, local config and vault) to Docker, and `COPY ui/ ./` would
+# overwrite the image's own Linux node_modules with the host's copy.
+
+# Build outputs and installed dependencies — rebuilt inside the image
+target/
+**/node_modules/
+ui/dist/
+server/static/
+
+# Not part of the server image
+.git/
+.github/
+.claude/
+.cargo/
+desktop/
+e2e/
+dev/
+tools/
+
+# Local config may hold secrets (API key, OIDC client secret)
+config.toml
+**/.env
+
+# Local vault — only the seed notes are baked into the image
+vault/
+!vault/Welcome.md
+!vault/Getting-Started.md
+
+**/.DS_Store
