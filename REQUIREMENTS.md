@@ -3,7 +3,7 @@
 > Pronounced "hash" — a self-hosted markdown knowledge base.
 > The `#` is the markdown heading character (ASCII 35); the default port 3535 = `##`.
 
-> Status: **v1.5** — M0–M6 complete; v0.0.13 in development
+> Status: **v1.6** — M0–M6 complete; v0.0.14 in development
 
 ---
 
@@ -224,6 +224,9 @@ Response:
 | `auth.oidc_redirect_url` | `HASH_OIDC_REDIRECT_URL` | *(optional)* | Registered OIDC callback, e.g. `https://notes.example.com/api/auth/oidc/callback` |
 | `auth.oidc_scopes` | `HASH_OIDC_SCOPES` | `openid profile email` | Space-separated requested OIDC scopes |
 | `server.public_url` | `HASH_PUBLIC_URL` | *(optional)* | Canonical external URL; used for MCP source-note links and allowed browser Origin validation |
+| `vault.trash_retention_days` | `HASH_TRASH_RETENTION_DAYS` | `30` | Days before trashed items are purged; `0` keeps them forever |
+| `vault.history_max_versions` | `HASH_HISTORY_MAX_VERSIONS` | `50` | Saved versions kept per note; `0` disables note history |
+| `server.update_check` | `HASH_UPDATE_CHECK` | `true` | Check GitHub (at most daily) for a newer release |
 | `ui.secondary_color` | `HASH_SECONDARY_COLOR` | `#aaff00` | Any CSS hex color |
 | `ui.default_theme` | `HASH_DEFAULT_THEME` | `system` | `light`, `dark`, `system` |
 | `ui.editor_labels` | `HASH_EDITOR_LABELS` | `false` | `true` to show Edit/Split/Preview text labels |
@@ -365,9 +368,12 @@ vault/
     YYYY/
       Mon/              # Jan, Feb, Mar …
         MM-DD-YYYY.md   # daily journal entries (auto-created on login)
-  assets/
+  assets/               # pasted/dropped images land here
   .mdkb/                # tool metadata — not synced to clients
     sync/
+    trash/              # deleted files/folders (restorable)
+    history/            # previous versions of notes
+    sessions.json       # hashed browser session tokens
 ```
 
 ---
@@ -387,9 +393,26 @@ vault/
 
 ### Next release — v0.0.14
 
-| Item | Problem | Planned change | Done when |
-|---|---|---|---|
-| PWA precache excludes Mermaid | The service worker precaches every built asset (~6.9 MB as of v0.0.13). Most of that is Mermaid and its lazily loaded diagram engines (`elk`, `cytoscape`, parser chunks), so every first visit downloads them even though Mermaid is only imported when a note contains a diagram. This also causes the Vite "chunks larger than 500 kB" build warning. | Exclude Mermaid-related chunks from the Workbox precache (`globIgnores`) and serve them with a `CacheFirst` runtime cache for `/assets/` (filenames are content-hashed, so cached copies never go stale). A diagram opened once keeps working offline. | Precache size drops substantially (target: under 2 MB); the existing Mermaid E2E test still passes; a diagram viewed once renders with the network disabled |
+Scope: data safety, operations, and linking. Every item ships with server API tests and, where it has UI, a Playwright test.
+
+| # | Item | Decision |
+|---|---|---|
+| 1 | **Trash** | Deleting a file or folder (web UI, REST API, or desktop sync) moves it to `.mdkb/trash/<id>/` instead of erasing it. Trash can be listed, restored (to the original path; if that path is taken, to `<name> (restored).<ext>`), deleted forever, or emptied. Items older than `vault.trash_retention_days` (default 30; `0` = keep forever) are purged at startup and daily. |
+| 2 | **Persistent login sessions** | Browser OIDC sessions are saved to `.mdkb/sessions.json` and reloaded at startup, so restarts and redeploys no longer sign browsers out. Only the SHA-256 hash of each session token is stored, never the token itself. The 24-hour lifetime is unchanged. |
+| 3 | **Note history** | Before a markdown note is overwritten, its previous content is saved to `.mdkb/history/<path>/<unix_ms>.md`. Browser saves (auto-save runs every 1.5 s) are throttled: a version is kept only if the newest saved version is over 10 minutes old, so each editing session yields one restore point. Overwrites from desktop sync, link rewrites, and restores always keep a version. Identical consecutive versions are skipped. At most `vault.history_max_versions` (default 50; `0` disables history) are kept per note. Versions can be listed, viewed, and restored; restoring first saves the current content as a version. History follows a note when it is renamed. |
+| 4 | **Health check** | Public `GET /api/health` returns `{"status":"ok","version":...}`. `hash-server healthcheck` calls it on localhost and exits 0/1, so the distroless image (no curl) has a Docker `HEALTHCHECK`. |
+| 5 | **Paste / drop images** | Pasting or dropping image files into the editor uploads them to `assets/` at the vault root (pasted screenshots are named `pasted-YYYYMMDD-HHMMSS.<ext>`; name collisions get a numeric suffix) and inserts a standard markdown image link at the cursor, using a path relative to the note so the note stays portable to other markdown tools. |
+| 6 | **Backlinks** | The server keeps an in-memory index of wiki-links (`[[target]]`, `[[target|label]]`), ignoring fenced code blocks and inline code, and of frontmatter aliases. `GET /api/backlinks?path=` returns the notes linking to a note, each with the line containing the link. Link resolution order (server and UI): alias → exact path (`t.md`, then `t`) → path ending in `/t.md`, then `/t`; ties go to the alphabetically first path. |
+| 7 | **Rename updates links** | Renaming or moving a note or folder rewrites wiki-links that pointed at the moved notes (`update_links`, default `true`). Links made through an alias are left alone. A link keeps its style: a bare name stays a bare name unless that would become ambiguous, in which case the full path is used; `|label` text is preserved. Each rewritten note keeps a history version. |
+| 8 | **Quick switcher** | `Ctrl/Cmd+P` opens a fuzzy finder over note and file names; arrow keys move, Enter opens, Escape closes. Matching runs in the browser over the already-loaded file list. |
+| 10 | **Update notification** | `GET /api/version` reports the running version and, when `server.update_check` is on (default `true`; env `HASH_UPDATE_CHECK=false` disables it), the latest GitHub release. The server asks GitHub at most once per 24 hours; failures are silent. The UI shows a small "update available" link next to the version number. |
+| — | **Desktop sync engine tests** | Automated tests run real sync cycles against an in-process #ash server: first sync, push, pull, both-sides deletes, conflicts and both resolutions, no-op re-sync, large and binary files, nested and unusual paths, hidden/metadata exclusion, and an unreachable server. CI runs them in the desktop job. |
+| — | **PWA precache excludes lazy chunks** | Only the app shell (entry JS/CSS, HTML, fonts, icons) is precached. Chunks loaded on demand (Mermaid and its diagram engines) are cached on first use with a `CacheFirst` runtime cache (filenames are content-hashed, so cached copies never go stale). Target precache: under 2 MB. |
+
+Fixes discovered while scoping v0.0.14:
+
+- **Large files re-downloaded every sync.** For files ≥ 512 KB the sync snapshot reported an `mtime:…-size:…` marker instead of a SHA-256 checksum. The desktop compares snapshot checksums against SHA-256 values, so every large file looked changed and was pulled again on every cycle. The snapshot now always reports SHA-256, computed once per file change and cached in memory by (path, size, mtime).
+- **Search index not updated by sync, rename, or folder delete.** Only browser saves and single-file deletes updated the index. All vault writes now go through one code path that updates the search index, backlink index, history, and trash together.
 
 ---
 
@@ -440,3 +463,4 @@ Requests collected from early users — not yet scheduled for implementation:
 | 1.3 | 2026-07-17 | v0.0.11 cookie migration: host-only versioned OIDC session cookie for HTTPS, local HTTP fallback, and automatic removal of the legacy cookie |
 | 1.4 | 2026-07-18 | v0.0.12 OIDC hardening: stale current-session cleanup after restarts, non-duplicated scopes, and browser/server cookie regression tests |
 | 1.5 | 2026-12-08 | v0.0.13 security maintenance: dependency refresh to zero known vulnerabilities, dependency-audit and Dependabot policy, `rsa` exception and held-back majors recorded, Svelte 5, PWA navigation scope fix; v0.0.14 roadmap section added (PWA precache excludes Mermaid) |
+| 1.6 | 2026-12-08 | v0.0.14 scope: trash, persistent sessions, note history, health check, paste/drop images, backlinks, rename link updates, quick switcher, update notification, desktop sync tests, PWA lazy-chunk caching; large-file sync and search-index fixes |
