@@ -29,7 +29,7 @@ toml = "1"
 walkdir = "2"
 
 # Checksums (for sync delta detection)
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 
 # Error handling
@@ -44,7 +44,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tantivy = "0.27"
 
 # Utilities
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 openidconnect = { version = "4", features = ["reqwest"] }

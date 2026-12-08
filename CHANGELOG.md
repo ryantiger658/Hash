@@ -15,6 +15,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 
 - **Server:** axum 0.8, tower-http 0.7, Tantivy 0.27, thiserror 2, toml 1. Existing search indexes open without a rebuild (verified by upgrading a v0.0.12 index in place).
 - **Web UI:** Svelte 5, Vite 8, `@sveltejs/vite-plugin-svelte` 7, `vite-plugin-pwa` 2, marked 18, mermaid 12, DOMPurify 3.5. Markdown renderers were ported to marked's token-object API and now escape inline-code, image alt, and image title text explicitly.
+- **Server and desktop:** sha2 0.11 and base64 0.23 (verified that file checksums are byte-identical to v0.0.12, so mixed-version sync keeps working).
 - **Desktop:** Tauri 2.13, toml 1, dirs 7; removed unused `tracing-subscriber`.
 - **CI:** Node 24 (Node 20 is end-of-life); all GitHub Actions moved to their current Node 24 majors. Desktop builds now upload into the release by ID so `tauri-action` v1 cannot overwrite the release notes.
 

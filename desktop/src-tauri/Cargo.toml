@@ -24,11 +24,11 @@ reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-feature
 
 # Filesystem
 walkdir = "2"
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 
 # Encoding
-base64 = "0.22"
+base64 = "0.23"
 urlencoding = "2"
 
 # Config
