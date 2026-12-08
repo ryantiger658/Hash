@@ -3,7 +3,7 @@
 > Pronounced "hash" — a self-hosted markdown knowledge base.
 > The `#` is the markdown heading character (ASCII 35); the default port 3535 = `##`.
 
-> Status: **v1.4** — M0–M6 complete; v0.0.12 in development
+> Status: **v1.5** — M0–M6 complete; v0.0.13 in development
 
 ---
 
@@ -133,6 +133,10 @@ An open-source, self-hosted markdown knowledge base with a server component (Doc
 - Vault asset serving (`/api/vault-asset/*`) uses a short-lived in-memory session token (UUID, not the API key) so image URLs are safe to log
 - HTTPS recommended via reverse proxy (Traefik, nginx); built-in TLS deferred
 - CVE scanning with Grype in CI; Chainguard images in production
+- Dependency audit on every push and pull request: `cargo audit` for the server and desktop lockfiles, and `npm audit --audit-level=high` for `ui/`, `desktop/`, and `e2e/`; releases wait for it to pass (`make audit` runs the same checks locally)
+- Reviewed advisory exceptions live in `.cargo/audit.toml`, each with a written rationale and a condition for removing it
+- Dependabot opens weekly pull requests for Cargo, npm, and GitHub Actions (minor/patch grouped; majors one per PR for individual review)
+- The Docker build context is restricted by `.dockerignore`, so local `config.toml`, the local vault, and host build artifacts never enter an image
 
 ---
 
@@ -250,7 +254,7 @@ Response:
 |---|---|---|
 | Server language | Rust | Small Docker image, high performance |
 | Desktop framework | Tauri v2 (Rust + WebView) | Lightweight; avoids bundling a browser engine |
-| Frontend (web + desktop) | Svelte | Minimal runtime; shared between server web UI and Tauri shell |
+| Frontend (web + desktop) | Svelte 5 (legacy component syntax), built with Vite | Minimal runtime; shared between server web UI and Tauri shell |
 | Desktop platforms | macOS, Windows, Linux | Tauri supports all three natively |
 | Mobile (future) | Android | Tauri v2 supports Android; deferred |
 | User model | Single-user | No multi-tenancy needed |
@@ -272,6 +276,10 @@ Response:
 | MCP transport | Stateless Streamable HTTP at `/mcp` | Simple for a single-container homelab deployment; no in-memory session affinity required |
 | MCP access | Existing Bearer API key until OIDC is configured | Protects vault contents immediately and keeps desktop automation working |
 | OKF support | Validate-only, non-destructive v0.1 compatibility | #ash remains a general-purpose note vault while offering portable agent-ready bundles |
+| Dependency vulnerability policy | Zero known vulnerabilities in all lockfiles; exceptions only when the advisory cannot affect #ash, documented in `.cargo/audit.toml` | Grype only sees what ships in the image; the desktop app and UI build tools need their own audit |
+| `rsa` advisory (RUSTSEC-2023-0071) | Ignored until `openidconnect` releases its merged `rsa` 0.10 upgrade | The Marvin attack targets RSA private-key operations; #ash only verifies ID-token signatures with public keys |
+| Held-back major upgrades | `walkdir` 3 and `reqwest` 0.13 deferred | walkdir 3 is a brand-new full rewrite (2026-12-08) with a platform-support caveat; reqwest 0.13 switches to a C crypto backend that risks the Windows build. Neither has an open advisory on the current version |
+| PWA service worker scope | Navigation fallback excludes `/api/` and `/mcp` | Top-level navigations such as the OIDC login redirect must reach the server, not the cached app shell |
 
 ---
 
@@ -425,3 +433,4 @@ Requests collected from early users — not yet scheduled for implementation:
 | 1.2 | 2026-07-13 | MCP/OKF scope: authenticated Streamable HTTP search/read tools with source links; non-destructive OKF v0.1 recognition; provider-neutral OIDC Authorization Code + PKCE browser sessions implemented |
 | 1.3 | 2026-07-17 | v0.0.11 cookie migration: host-only versioned OIDC session cookie for HTTPS, local HTTP fallback, and automatic removal of the legacy cookie |
 | 1.4 | 2026-07-18 | v0.0.12 OIDC hardening: stale current-session cleanup after restarts, non-duplicated scopes, and browser/server cookie regression tests |
+| 1.5 | 2026-12-08 | v0.0.13 security maintenance: dependency refresh to zero known vulnerabilities, dependency-audit and Dependabot policy, `rsa` exception and held-back majors recorded, Svelte 5, PWA navigation scope fix |

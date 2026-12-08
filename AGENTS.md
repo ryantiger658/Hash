@@ -37,8 +37,14 @@ This file documents how AI agents (Claude Code, etc.) should collaborate on this
 - Git tags: `v0.0.1`, `v0.1.0`, etc.
 - On a `v*` tag push, CI automatically builds and pushes the Docker image to GHCR
 
+### Dependencies and Security
+- `make ci` must pass before any push; it includes `make audit` (cargo audit + npm audit)
+- Never ignore an advisory silently: add it to `.cargo/audit.toml` with why it cannot affect #ash and when to remove it
+- Major-version upgrades get their own review: read the release notes, run `make ci`, and record held-back majors in REQUIREMENTS.md
+- Dependabot opens weekly update PRs; held-back majors are listed under `ignore` in `.github/dependabot.yml`
+
 ### Code Style
-- Rust: follow `rustfmt` defaults; use `clippy` and resolve all warnings
+- Rust: follow `rustfmt` defaults; use `clippy` and resolve all warnings (server and desktop — CI checks both)
 - Svelte: Prettier defaults
 - TOML config files: include comments explaining each field
 
@@ -49,7 +55,10 @@ hash/
   desktop/       # Tauri v2 app
   ui/            # Shared Svelte frontend (server web UI + Tauri shell)
   docker/        # Dockerfile, docker-compose.yml, seed vault content
+  e2e/           # Playwright end-to-end tests (run by `make ci`)
+  tools/         # One-off utilities (e.g. keep-import for Google Keep)
   dev/           # Local dev config and vault (gitignored except welcome files)
+  .cargo/        # audit.toml — reviewed cargo-audit exceptions
   REQUIREMENTS.md
   AGENTS.md
   Cargo.toml     # Workspace root (members: server)
@@ -64,13 +73,23 @@ hash/
 
 ## Current Status
 
-- [x] Requirements drafted and iterated (v0.5)
+Latest release: **v0.0.13** (dependency and security maintenance). Milestone detail lives in REQUIREMENTS.md.
+
+- [x] Requirements drafted and iterated (currently v1.5)
 - [x] Repo structure scaffolded
 - [x] M0: Foundations (Docker, config, vault API, CI/CD)
 - [x] M1: Web UI (editor, search, journal, themes, tests)
-- [ ] M2: Sync Protocol
-- [ ] M3: Desktop Client (Sync)
-- [ ] M4: Desktop Client (Editor)
+- [x] M2: Sync Protocol (v0.0.4)
+- [x] M3: Desktop Client — Sync (v0.0.6–v0.0.8)
+- [x] M4: Desktop → Server Push (v0.0.6–v0.0.8)
+- [x] M5: Conflict Resolution UI (v0.0.9)
+- [x] M6: Search v2 — Tantivy (v0.0.9)
+- [x] Post-M6: Mermaid, tag browser, focus mode (v0.0.10); MCP + OKF and OIDC login (v0.0.10–v0.0.12)
+- [ ] M7: Desktop Client — Offline Editor
+
+Known gaps worth addressing before M7:
+- Desktop sync engine (`desktop/src-tauri/src/sync.rs`) has no automated tests
+- `ui/src/App.svelte` (~1,450 lines) should be split into smaller components
 
 ---
 
@@ -94,3 +113,11 @@ hash/
 | Default accent color | Chartreuse `#aaff00` | User preference |
 | Editor mode buttons | Icons by default; `editor_labels = true` for text | Cleaner toolbar; accessible via config |
 | Container registry | GHCR (`ghcr.io/ryantiger658/hash`) | Free for public repos; no separate login; push on `v*` tags |
+| Search engine | Tantivy (BM25), index in `.mdkb/search-index/` | Fast ranked search; rebuilt automatically if the index is unreadable |
+| Browser login | OIDC Authorization Code + PKCE; in-memory sessions | Provider-neutral SSO; restart signing browsers out is acceptable for one user |
+| AI/agent access | MCP over stateless Streamable HTTP at `/mcp`, Bearer auth | Works in a single container with no session affinity |
+| PWA service worker | Navigation fallback excludes `/api/` and `/mcp` | Otherwise the OIDC login redirect is answered with the cached app shell |
+| Dependency security | `cargo audit` + `npm audit` in CI and `make ci`; Dependabot weekly | Grype only sees the Docker image, not the desktop app or UI build tools |
+| `rsa` advisory RUSTSEC-2023-0071 | Ignored (documented in `.cargo/audit.toml`) until `openidconnect` > 4.1.0 ships rsa 0.10 | Attack needs RSA private-key operations; #ash only verifies signatures |
+| Held-back majors | walkdir 3, reqwest 0.13 | walkdir 3 is a day-one full rewrite; reqwest 0.13's C crypto backend risks the Windows build |
+| Docker build context | `.dockerignore` limits context to what the Dockerfile copies | Keeps local secrets, vault and host `node_modules` out of images |
