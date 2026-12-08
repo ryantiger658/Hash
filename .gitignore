@@ -45,3 +45,6 @@ vault/*
 vault/**
 !vault/Getting-Started.md
 !vault/Welcome.md
+# Playwright run output
+e2e/test-results/
+e2e/playwright-report/

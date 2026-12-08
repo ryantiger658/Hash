@@ -56,7 +56,6 @@ hash/
   ui/            # Shared Svelte frontend (server web UI + Tauri shell)
   docker/        # Dockerfile, docker-compose.yml, seed vault content
   e2e/           # Playwright end-to-end tests (run by `make ci`)
-  tools/         # One-off utilities (e.g. keep-import for Google Keep)
   dev/           # Local dev config and vault (gitignored except welcome files)
   .cargo/        # audit.toml — reviewed cargo-audit exceptions
   REQUIREMENTS.md

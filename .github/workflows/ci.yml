@@ -37,8 +37,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
 
+      # --all-targets also lints the integration tests in server/tests/.
       - name: Clippy (deny warnings)
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
         run: cargo test

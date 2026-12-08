@@ -2,7 +2,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 /// Desktop client configuration — stored in the OS config directory.
-/// e.g. ~/.config/notch/config.toml (Linux) or ~/Library/Application Support/notch/config.toml (macOS)
+/// e.g. ~/.config/hash/config.toml (Linux) or ~/Library/Application Support/hash/config.toml (macOS)
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ClientConfig {
     /// URL of the #ash server, e.g. "http://192.168.1.100:3535"

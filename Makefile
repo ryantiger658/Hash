@@ -165,7 +165,7 @@ ci:
 	@echo "  [1/7] cargo fmt --check"
 	@~/.cargo/bin/cargo fmt --check
 	@echo "  [2/7] cargo clippy"
-	@~/.cargo/bin/cargo clippy -- -D warnings
+	@~/.cargo/bin/cargo clippy --all-targets -- -D warnings
 	@echo "  [3/7] desktop fmt + clippy"
 	@cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy -- -D warnings
 	@echo "  [4/7] dependency audit"
@@ -208,7 +208,7 @@ e2e:
 .PHONY: lint
 lint:
 	~/.cargo/bin/cargo fmt --check
-	~/.cargo/bin/cargo clippy -- -D warnings
+	~/.cargo/bin/cargo clippy --all-targets -- -D warnings
 	cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy -- -D warnings
 
 # Check all lockfiles for known vulnerabilities (same checks as CI).
