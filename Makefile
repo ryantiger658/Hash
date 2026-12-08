@@ -166,8 +166,8 @@ ci:
 	@~/.cargo/bin/cargo fmt --check
 	@echo "  [2/7] cargo clippy"
 	@~/.cargo/bin/cargo clippy --all-targets -- -D warnings
-	@echo "  [3/7] desktop fmt + clippy"
-	@cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy -- -D warnings
+	@echo "  [3/7] desktop fmt + clippy + sync tests"
+	@cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy --all-targets -- -D warnings && ~/.cargo/bin/cargo test
 	@echo "  [4/7] dependency audit"
 	@$(MAKE) --no-print-directory audit
 	@echo "  [5/7] cargo test"
@@ -197,6 +197,7 @@ ci:
 .PHONY: test
 test:
 	~/.cargo/bin/cargo test
+	cd desktop/src-tauri && ~/.cargo/bin/cargo test
 
 # Run Playwright E2E tests against an already-running server.
 # Set E2E_API_KEY and E2E_BASE_URL to match your running server config.
@@ -209,7 +210,7 @@ e2e:
 lint:
 	~/.cargo/bin/cargo fmt --check
 	~/.cargo/bin/cargo clippy --all-targets -- -D warnings
-	cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy -- -D warnings
+	cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy --all-targets -- -D warnings
 
 # Check all lockfiles for known vulnerabilities (same checks as CI).
 # Reviewed Rust exceptions live in .cargo/audit.toml.

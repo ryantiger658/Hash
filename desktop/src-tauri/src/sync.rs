@@ -94,6 +94,16 @@ pub fn get_conflicts() -> Vec<PendingConflict> {
 #[tauri::command]
 pub async fn resolve_conflict(path: String, resolution: String) -> Result<(), String> {
     let config = crate::config::ClientConfig::load().map_err(|e| e.to_string())?;
+    resolve_conflict_with(&config, path, &resolution).await
+}
+
+/// Resolve a conflict using an explicit config (the Tauri command loads the
+/// user's config file; tests pass their own).
+pub async fn resolve_conflict_with(
+    config: &crate::config::ClientConfig,
+    path: String,
+    resolution: &str,
+) -> Result<(), String> {
     let vault_path = PathBuf::from(&config.local_vault_path);
 
     let conflicts = read_all_conflicts(&vault_path);
@@ -736,6 +746,13 @@ fn count_conflicts(vault_path: &Path) -> u32 {
         })
         .unwrap_or(0)
 }
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+// Kept in a separate file so this module stays readable.
+#[cfg(test)]
+#[path = "sync_tests.rs"]
+mod tests;
 
 // ── Server API mirror types ───────────────────────────────────────────────────
 

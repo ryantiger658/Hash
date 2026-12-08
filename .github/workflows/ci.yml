@@ -82,7 +82,7 @@ jobs:
   # Full installers are still built only for release tags, but this catches
   # Rust/Tauri integration errors before a release is created.
   desktop-check:
-    name: Desktop (compile check)
+    name: Desktop (lint + test)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -116,8 +116,13 @@ jobs:
         run: cargo fmt --check
 
       # Clippy also type-checks, so it replaces the old `cargo check` step.
+      # --all-targets includes the sync tests in src/sync_tests.rs.
       - name: Clippy (deny warnings)
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
+
+      # Real sync cycles against an in-process #ash server.
+      - name: Sync engine tests
+        run: cargo test
 
   # ── Dependencies: known-vulnerability audit ────────────────────────────────
   # Grype (security-scan) only sees what ships in the Docker image. This job

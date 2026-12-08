@@ -35,5 +35,11 @@ urlencoding = "2"
 toml = "1"
 dirs = "7"
 
+[dev-dependencies]
+# Sync tests run real sync cycles against an in-process #ash server.
+hash-server = { path = "../../server" }
+axum = "0.8"
+tempfile = "3"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
