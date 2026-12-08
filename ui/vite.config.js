@@ -44,6 +44,12 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
         // Never cache API calls — vault data must always be fresh.
         runtimeCaching: [],
+        // The SPA navigation fallback must not swallow top-level browser
+        // navigations under /api/ (OIDC login/callback redirects, MCP).
+        // Without this, the service worker intercepts window.location
+        // navigations like /api/auth/oidc/login and serves the cached
+        // index.html instead of letting the server's redirect reach Authentik.
+        navigateFallbackDenylist: [/^\/api\//, /^\/mcp/],
       },
     }),
   ],
