@@ -38,12 +38,12 @@
   function bubbleTogglePin(e)  { dispatch('toggle-pin', e.detail) }
 
   function confirmDeleteFolder(node) {
-    const msg = `Delete folder "${node.name}" and all its contents? This cannot be undone.`
+    const msg = `Move folder "${node.name}" and all its contents to the trash? You can restore it from Trash in the sidebar.`
     if (confirm(msg)) dispatch('delete-folder', node.path)
   }
 
   function confirmDeleteFile(node) {
-    const msg = `Delete "${node.name}"? This cannot be undone.`
+    const msg = `Move "${node.name}" to the trash? You can restore it from Trash in the sidebar.`
     if (confirm(msg)) dispatch('delete-file', node.path)
   }
 
@@ -67,6 +67,10 @@
   }
 
   function commitRename(node) {
+    // Enter commits, and removing the input then fires blur, which would
+    // commit a second time and fail (the file has already moved). Only the
+    // first commit for the row being renamed counts.
+    if (renamingPath !== node.path) return
     const newName = renameValue.trim()
     renamingPath = null
     if (!newName || newName === (node.isDir ? node.name : displayName(node.name))) return

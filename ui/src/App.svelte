@@ -21,6 +21,26 @@
   import NewItemModal    from './lib/components/NewItemModal.svelte'
   import SettingsPanel   from './lib/components/SettingsPanel.svelte'
   import ConflictPanel   from './lib/components/ConflictPanel.svelte'
+  import QuickSwitcher   from './lib/components/QuickSwitcher.svelte'
+  import TrashPanel      from './lib/components/TrashPanel.svelte'
+  import HistoryPanel    from './lib/components/HistoryPanel.svelte'
+
+  // ── v0.0.14 panels ───────────────────────────────────────────────────────
+  let showSwitcher = false
+  let showTrash = false
+  let showHistory = false
+
+  // ── Update notification ──────────────────────────────────────────────────
+  // The server checks GitHub at most daily (server.update_check); we only ask
+  // the server, so the browser never contacts GitHub itself.
+  let updateInfo = null
+  async function checkForUpdate() {
+    try {
+      updateInfo = await api.version()
+    } catch {
+      updateInfo = null
+    }
+  }
 
   // ── Auth state ───────────────────────────────────────────────────────────
   // In desktop mode a server URL is also required — without it all API calls
@@ -37,6 +57,7 @@
     await loadVault()
     await openSourceNoteOrJournal()
     startPolling(pollMs)
+    checkForUpdate()
   }
 
   async function logout() {
@@ -215,30 +236,38 @@
     await togglePin(e.detail)
   }
 
-  // Resolve a wiki-link: check aliases first, then match by path/name
+  // Resolve a wiki-link. Same order as the server's backlink index
+  // (server/src/links.rs): alias → exact path (t.md, then t) → path ending in
+  // /t.md, then /t. Ties go to the alphabetically first path.
   async function handleWikiLink(e) {
-    const target = e.detail.toLowerCase()
+    const target = e.detail.trim().toLowerCase()
 
-    // 1. Check alias cache (built up as files are opened)
+    // 1. Alias cache (built up as files are opened)
     const aMap = get(aliasMap)
     if (aMap.has(target)) {
       await selectFile(aMap.get(target))
       return
     }
 
-    // 2. Match by path or filename
-    const list = get(files)
-    const found = list.find(f =>
-      f.path.toLowerCase() === target + '.md' ||
-      f.path.toLowerCase() === target ||
-      f.path.toLowerCase().endsWith('/' + target + '.md') ||
-      f.path.toLowerCase().endsWith('/' + target)
-    )
-    if (found) await selectFile(found.path)
+    // 2–3. Path matches, most specific first
+    const paths = get(files).filter(f => !f.isDir).map(f => f.path).sort()
+    const lower = p => p.toLowerCase()
+    const found =
+      paths.find(p => lower(p) === target + '.md') ??
+      paths.find(p => lower(p) === target) ??
+      paths.find(p => lower(p).endsWith('/' + target + '.md')) ??
+      paths.find(p => lower(p).endsWith('/' + target))
+    if (found) await selectFile(found)
   }
 
   // ── Keyboard shortcuts ───────────────────────────────────────────────────
   function onKeydown(e) {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      // Quick switcher (overrides the browser's print shortcut)
+      e.preventDefault()
+      showSwitcher = true
+      return
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === 's') {
       e.preventDefault()
       saveCurrentFile()
@@ -281,6 +310,7 @@
       if (authenticated) {
         refreshImageToken()
         loadVault().then(openSourceNoteOrJournal).then(() => startPolling(pollMs))
+        checkForUpdate()
       }
     })
 
@@ -537,12 +567,24 @@
               {/if}
             </button>
           {/if}
+          <button class="icon-btn muted" on:click={() => (showTrash = true)} title="Trash" aria-label="Trash">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="2,4 14,4"/>
+              <path d="M5.5 4V2.5h5V4"/>
+              <path d="M3.5 4l.8 9.5h7.4l.8-9.5"/>
+            </svg>
+          </button>
           <button class="icon-btn muted sidebar-settings-btn" on:click={openSettings} title="Settings">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
               <path d="M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 0 1-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 0 1 .872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 0 1 2.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 0 1 2.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 0 1 .872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 0 1-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 0 1-2.105-.872zM8 10.93a2.929 2.929 0 1 1 0-5.86 2.929 2.929 0 0 1 0 5.858z"/>
             </svg>
           </button>
           <a href="https://github.com/ryantiger658/Hash/releases/tag/v{version}" target="_blank" rel="noopener noreferrer" class="sidebar-meta-link app-version" title="Release notes for v{version}">v{version}</a>
+          {#if updateInfo?.update_available}
+            <a href={updateInfo.release_url} target="_blank" rel="noopener noreferrer" class="update-badge" title="A newer #ash release is available">
+              v{updateInfo.latest} available
+            </a>
+          {/if}
           <a href="https://github.com/ryantiger658/Hash" target="_blank" rel="noopener noreferrer" class="sidebar-meta-link" title="View on GitHub">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
@@ -579,6 +621,13 @@
             </svg>
           </button>
           <div class="float-divider"></div>
+          <button on:click={() => (showHistory = true)} title="History (earlier versions)">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/>
+              <polyline points="2,2.5 2.5,4.6 4.6,4.1"/>
+              <polyline points="8,5 8,8 10,9.5"/>
+            </svg>
+          </button>
           <button class:active={focusMode} on:click={() => focusMode = !focusMode} title="Focus mode (⌘⇧F)">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M1 6V2h4"/>
@@ -608,12 +657,12 @@
         {#if $selectedPath && isAsset}
           <AssetViewer path={$selectedPath} />
         {:else if $selectedPath}
-          <Editor file={$selectedFile} bind:mode={editorMode} on:wikilink={handleWikiLink} />
+          <Editor file={$selectedFile} bind:mode={editorMode} on:wikilink={handleWikiLink} on:open={handleSelect} />
         {:else}
           <div class="empty-state">
             <p class="empty-title">#ash</p>
             <p class="empty-sub">Select a note or <button class="link-btn" on:click={() => (showNewModal = true)}>create a new one</button>.</p>
-            <p class="empty-hint">⌘S to save · ⌘N for a new note</p>
+            <p class="empty-hint">⌘S to save · ⌘N for a new note · ⌘P to jump to a note</p>
           </div>
         {/if}
       </main>
@@ -621,6 +670,15 @@
   </div>
 
   <NewItemModal bind:show={showNewModal} on:create={handleCreate} />
+  <QuickSwitcher bind:show={showSwitcher} on:select={handleSelect} />
+
+  {#if showTrash}
+    <TrashPanel on:close={() => (showTrash = false)} on:restored={(e) => selectFile(e.detail)} />
+  {/if}
+
+  {#if showHistory && $selectedPath?.endsWith('.md')}
+    <HistoryPanel path={$selectedPath} on:close={() => (showHistory = false)} />
+  {/if}
 
   {#if showSettings}
     <SettingsPanel on:close={() => (showSettings = false)} on:poll-interval-change={onPollIntervalChange} />
@@ -1182,6 +1240,21 @@
     color: var(--color-text-muted);
     opacity: 0.6;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Shown next to the version when the server reports a newer release. */
+  .update-badge {
+    font-size: 0.68rem;
+    color: #000;
+    background: var(--color-accent);
+    border-radius: 8px;
+    padding: 0.05rem 0.4rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .update-badge:hover {
+    filter: brightness(1.1);
   }
 
   /* ── Main ────────────────────────────────────────────────────────────── */

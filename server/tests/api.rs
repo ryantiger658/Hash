@@ -1924,3 +1924,25 @@ async fn sync_push_and_rename_update_the_search_index() {
         .collect();
     assert_eq!(paths, vec!["moved.md"]);
 }
+
+#[tokio::test]
+async fn permanent_delete_skips_the_trash() {
+    let (app, _dir) = make_app();
+    put(&app, "journal/2026/Dec/12-08-2026.md", "# 12-08-2026").await;
+    let (status, _) = send(
+        &app,
+        auth_delete("/api/files/journal/2026/Dec/12-08-2026.md?permanent=true"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        get_text(&app, "/api/files/journal/2026/Dec/12-08-2026.md")
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert!(get_json(&app, "/api/trash").await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}

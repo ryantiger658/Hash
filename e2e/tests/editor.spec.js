@@ -1,20 +1,9 @@
 // @ts-check
-import { test, expect } from '../fixtures.js'
+import { test, expect, openFreshNote as openFreshNoteNamed } from '../fixtures.js'
 
 test.describe('Editor', () => {
-  /** Open a fresh temp note and return its name.
-   * @param {import('@playwright/test').Page} page */
-  async function openFreshNote(page) {
-    const name = `e2e-editor-${Date.now()}.md`
-    await page.keyboard.press('Control+n')
-    const modal = page.getByRole('dialog', { name: 'New note' })
-    await modal.locator('input[placeholder="note.md"]').fill(name)
-    await modal.getByRole('button', { name: 'Create' }).click()
-    await expect(page.locator('textarea.raw')).toBeVisible()
-    // Wait for the empty file to fully load so subsequent fills aren't overwritten
-    await expect(page.locator('textarea.raw')).toHaveValue('', { timeout: 5_000 })
-    return name
-  }
+  /** Open a fresh temp note and return its name. */
+  const openFreshNote = (page) => openFreshNoteNamed(page, `e2e-editor-${Date.now()}.md`)
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/')

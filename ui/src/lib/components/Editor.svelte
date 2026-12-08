@@ -1,7 +1,8 @@
 <script>
-  import { fileContent, scheduleAutoSave } from '../../stores/vault.js'
+  import { fileContent, scheduleAutoSave, selectedPath, uploadForNote, noteLoading } from '../../stores/vault.js'
   import { lineNumbers, spellCheck } from '../theme.js'
   import Viewer from './Viewer.svelte'
+  import Backlinks from './Backlinks.svelte'
   import { createEventDispatcher } from 'svelte'
 
   export let mode = 'split' // 'edit' | 'preview' | 'split'
@@ -43,6 +44,55 @@
   function onInput(e) {
     fileContent.set(e.target.value)
     scheduleAutoSave()
+  }
+
+  // ── Paste / drop files ────────────────────────────────────────────────────
+  // Pasted images and dropped files are uploaded to assets/ and a markdown
+  // link is inserted at the cursor (images embed, other files link).
+  let uploading = false
+
+  async function insertUploads(fileList) {
+    const notePath = $selectedPath
+    if (!notePath || !fileList.length) return
+    const el = rawEl
+    const start = el.selectionStart
+    const end = el.selectionEnd
+    uploading = true
+    try {
+      const snippet = await uploadForNote(fileList, notePath)
+      const val = el.value
+      el.value = val.slice(0, start) + snippet + val.slice(end)
+      const pos = start + snippet.length
+      el.setSelectionRange(pos, pos)
+      el.focus()
+      fileContent.set(el.value)
+      scheduleAutoSave()
+    } catch (err) {
+      console.error('Upload failed', err)
+      alert(`Upload failed: ${err.message ?? err}`)
+    } finally {
+      uploading = false
+    }
+  }
+
+  function onPaste(e) {
+    const images = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/'))
+    if (!images.length) return // ordinary text paste
+    e.preventDefault()
+    insertUploads(images)
+  }
+
+  function onDragOver(e) {
+    if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault()
+  }
+
+  function onDrop(e) {
+    const dropped = [...(e.dataTransfer?.files ?? [])]
+    if (!dropped.length) return
+    e.preventDefault()
+    // Put the cursor where the files were dropped when the browser supports it.
+    rawEl.focus()
+    insertUploads(dropped)
   }
 
   // Auto-continue list markers when pressing Enter inside a list item.
@@ -147,6 +197,11 @@
           on:input={onInput}
           on:keydown={onKeydown}
           on:scroll={onRawScroll}
+          on:paste={onPaste}
+          on:dragover={onDragOver}
+          on:drop={onDrop}
+          aria-busy={uploading || $noteLoading}
+          readonly={$noteLoading}
           spellcheck={$spellCheck}
           placeholder="Start writing…"
         ></textarea>
@@ -156,6 +211,7 @@
     {#if mode === 'preview' || mode === 'split'}
       <div class="preview" class:full={mode === 'preview'} bind:this={previewEl} on:scroll={onPreviewScroll}>
         <Viewer content={$fileContent} {file} on:wikilink={onWikiLink} on:checkbox-toggle={onCheckboxToggle} />
+        <Backlinks path={$selectedPath} on:open />
       </div>
     {/if}
   </div>

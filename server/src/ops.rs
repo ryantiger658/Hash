@@ -67,6 +67,15 @@ impl AppState {
         Ok(item)
     }
 
+    /// Delete a single file without using the trash. Only for internal cleanup
+    /// the user never asked for (blank auto-created journal entries).
+    pub fn delete_permanently(&self, path: &str) -> Result<()> {
+        validate_note_path(path)?;
+        self.vault.delete_file(path)?;
+        self.unindex(path, &[path.to_string()]);
+        Ok(())
+    }
+
     /// Restore a trashed item. Returns the item and where it was restored to.
     pub fn restore_trash(&self, id: &str) -> Result<(trash::TrashItem, String)> {
         let (item, restored) = trash::restore(&self.vault, id)?;

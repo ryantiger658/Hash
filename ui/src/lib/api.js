@@ -87,14 +87,44 @@ export const api = {
   /** PUT /api/files/{path} — create or overwrite a file */
   putFile: (path, content) => request('PUT', `/files/${encodePath(path)}`, content),
 
-  /** DELETE /api/files/{path} — delete a file */
-  deleteFile: (path) => request('DELETE', `/files/${encodePath(path)}`),
+  /** DELETE /api/files/{path} — move a file to the trash.
+   *  `{ permanent: true }` skips the trash (blank journal cleanup only). */
+  deleteFile: (path, { permanent = false } = {}) =>
+    request('DELETE', `/files/${encodePath(path)}${permanent ? '?permanent=true' : ''}`),
 
   /** DELETE /api/dirs/{path} — recursively delete a directory */
   deleteDir: (path) => request('DELETE', `/dirs/${encodePath(path)}`),
 
-  /** POST /api/files/rename — rename or move a file or directory */
-  renameFile: (from, to) => request('POST', '/files/rename', { from, to }),
+  /** POST /api/files/rename — rename or move a file or directory.
+   *  Wiki-links pointing at moved notes are rewritten unless updateLinks is false.
+   *  Returns `{ updated_links_in: [path, ...] }`. */
+  renameFile: (from, to, updateLinks = true) =>
+    request('POST', '/files/rename', { from, to, update_links: updateLinks }).then(r => r.json()),
+
+  // ── Trash ────────────────────────────────────────────────────────────────
+  /** GET /api/trash — `{ items: [{ id, original_path, deleted_at, is_dir, size }], retention_days }` */
+  listTrash: () => request('GET', '/trash').then(r => r.json()),
+  /** POST /api/trash/{id}/restore — `{ restored_path }` */
+  restoreTrash: (id) => request('POST', `/trash/${encodeURIComponent(id)}/restore`).then(r => r.json()),
+  /** DELETE /api/trash/{id} — delete one item forever */
+  deleteTrashItem: (id) => request('DELETE', `/trash/${encodeURIComponent(id)}`),
+  /** DELETE /api/trash — empty the trash */
+  emptyTrash: () => request('DELETE', '/trash').then(r => r.json()),
+
+  // ── Note history ─────────────────────────────────────────────────────────
+  /** GET /api/history?path= — `{ versions: [{ id, size }] }`, newest first; id = unix ms */
+  listHistory: (path) => request('GET', `/history?path=${encodeURIComponent(path)}`).then(r => r.json()),
+  /** GET /api/history/version?path=&id= — the text of one version */
+  getVersion: (path, id) =>
+    request('GET', `/history/version?path=${encodeURIComponent(path)}&id=${id}`).then(r => r.text()),
+  /** POST /api/history/restore — make a version current (current text is kept as a version) */
+  restoreVersion: (path, id) => request('POST', '/history/restore', { path, id }),
+
+  /** GET /api/backlinks?path= — `{ backlinks: [{ source, contexts: [line] }] }` */
+  backlinks: (path) => request('GET', `/backlinks?path=${encodeURIComponent(path)}`).then(r => r.json()),
+
+  /** GET /api/version — `{ current, latest, update_available, release_url }` */
+  version: () => request('GET', '/version').then(r => r.json()),
 
   /** GET /api/search?q= — full-text search across the vault.
    *  Returns `{ total, results: [{ path, title, score, snippets }] }`. */

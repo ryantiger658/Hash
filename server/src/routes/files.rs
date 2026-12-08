@@ -1,7 +1,7 @@
 use crate::{history::Snapshot, vault::DEFAULT_LARGE_FILE_THRESHOLD, AppState};
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Json},
 };
@@ -79,11 +79,30 @@ pub async fn put_file(
         })
 }
 
-/// DELETE /api/files/*path — move a file to the trash.
+#[derive(serde::Deserialize, Default)]
+pub struct DeleteQuery {
+    /// Skip the trash. The web UI uses this only to clean up blank,
+    /// auto-created journal entries, which would otherwise fill the trash.
+    #[serde(default)]
+    pub permanent: bool,
+}
+
+/// DELETE /api/files/*path — move a file to the trash
+/// (`?permanent=true` deletes it outright).
 pub async fn delete_file(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
+    Query(q): Query<DeleteQuery>,
 ) -> Result<StatusCode, StatusCode> {
+    if q.permanent {
+        return state
+            .delete_permanently(&path)
+            .map(|_| StatusCode::NO_CONTENT)
+            .map_err(|e| {
+                tracing::warn!("delete({path}) error: {e}");
+                StatusCode::NOT_FOUND
+            });
+    }
     trash_or_404(&state, &path)
 }
 

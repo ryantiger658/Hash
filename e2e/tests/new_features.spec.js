@@ -1,13 +1,5 @@
 // @ts-check
-import { test, expect } from '../fixtures.js'
-
-async function openFreshNote(page, name) {
-  await page.keyboard.press('Control+n')
-  const modal = page.getByRole('dialog', { name: 'New note' })
-  await modal.locator('input[placeholder="note.md"]').fill(name)
-  await modal.getByRole('button', { name: 'Create' }).click()
-  await expect(page.locator('textarea.raw')).toHaveValue('', { timeout: 8_000 })
-}
+import { test, expect, openFreshNote } from '../fixtures.js'
 
 test.describe('Tag browser, focus mode, and safe diagrams', () => {
   test.beforeEach(async ({ page }) => {

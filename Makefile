@@ -178,7 +178,7 @@ ci:
 	@~/.cargo/bin/cargo build --release -p hash-server 2>/dev/null
 	@E2E_VAULT=$$(mktemp -d); \
 	  (cd server && exec env HASH_CONFIG= HASH_API_KEY=$(E2E_API_KEY) \
-	    HASH_VAULT_PATH=$$E2E_VAULT HASH_PORT=$(E2E_PORT) \
+	    HASH_VAULT_PATH=$$E2E_VAULT HASH_PORT=$(E2E_PORT) HASH_UPDATE_CHECK=false \
 	    ../target/release/hash-server > /tmp/hash-e2e-server.log 2>&1) & \
 	  SERVER_PID=$$!; \
 	  for i in $$(seq 1 30); do \

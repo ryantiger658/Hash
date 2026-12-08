@@ -298,8 +298,9 @@ jobs:
           HASH_VAULT_PATH: /tmp/e2e-vault
         run: |
           mkdir -p /tmp/e2e-vault
+          # HASH_UPDATE_CHECK=false: tests never contact GitHub.
           (cd server && exec env HASH_VAULT_PATH=/tmp/e2e-vault HASH_API_KEY=e2e-test-key \
-            ../target/release/hash-server) &
+            HASH_UPDATE_CHECK=false ../target/release/hash-server) &
           SERVER_PID=$!
           # Wait for server to be ready
           for i in $(seq 1 30); do

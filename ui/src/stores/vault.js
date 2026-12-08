@@ -13,6 +13,11 @@ export const selectedPath = writable(null)  // vault-relative path of open file
 export const fileContent = writable('')     // current editor content
 export const savedContent = writable('')    // content as last saved to server
 export const isLoading = writable(false)
+/** True while the selected note's text is being fetched. The editor is
+ *  read-only meanwhile, so nothing typed can be overwritten by the load or
+ *  saved to the wrong note. */
+export const noteLoading = writable(false)
+let loadSeq = 0
 export const saveStatus = writable('idle')  // 'idle' | 'saving' | 'saved' | 'error'
 
 /**
@@ -117,20 +122,29 @@ export async function selectFile(path) {
   // Silently delete the previous journal entry if it's still blank
   const prevPath = get(selectedPath)
   if (prevPath && prevPath !== path && isBlankJournal(prevPath, get(savedContent))) {
-    api.deleteFile(prevPath).then(() => loadVault()).catch(() => {})
+    // Permanent: a blank auto-created journal is not worth keeping in the trash.
+    api.deleteFile(prevPath, { permanent: true }).then(() => loadVault()).catch(() => {})
   }
 
   selectedPath.set(path)
+  // Never show (or let auto-save write) the previous note under the new path.
+  fileContent.set('')
+  savedContent.set('')
 
   // Non-markdown assets (images, attachments) are shown in the AssetViewer —
   // no text content to fetch or edit.
-  if (!path.endsWith('.md')) {
-    fileContent.set('')
-    savedContent.set('')
-    return
-  }
+  if (!path.endsWith('.md')) return
 
-  const text = await api.getFile(path)
+  const seq = ++loadSeq
+  noteLoading.set(true)
+  let text
+  try {
+    text = await api.getFile(path)
+  } finally {
+    if (seq === loadSeq) noteLoading.set(false)
+  }
+  // A newer selection started while this one was loading: drop this result.
+  if (seq !== loadSeq || get(selectedPath) !== path) return
   fileContent.set(text)
   savedContent.set(text)
 
@@ -207,21 +221,90 @@ export async function deleteFile(path) {
 }
 
 /**
- * Rename a file or folder. If the renamed file was open, re-opens it at the new path.
+ * Rename a file or folder. The server rewrites wiki-links that pointed at the
+ * moved note(s). If the open note moved (directly or inside a renamed folder)
+ * it is re-opened at its new path; if its links were rewritten it is reloaded.
+ * Returns the paths of notes whose links were updated.
  */
 export async function renameItem(fromPath, toPath) {
-  const wasOpen = get(selectedPath) === fromPath
-  await api.renameFile(fromPath, toPath)
-  if (wasOpen) {
+  const open = get(selectedPath)
+  // Save pending edits first so the server-side link rewrite sees them.
+  if (open && get(isDirty)) await saveCurrentFile()
+  const movedOpen = !!open && (open === fromPath || open.startsWith(fromPath + '/'))
+  const newOpen = movedOpen ? toPath + open.slice(fromPath.length) : open
+
+  const { updated_links_in: updated = [] } = await api.renameFile(fromPath, toPath)
+
+  if (movedOpen) {
     selectedPath.set(null)
     fileContent.set('')
     savedContent.set('')
   }
   await loadVault()
-  if (wasOpen) {
-    const newFile = get(files).find(f => f.path === toPath)
-    if (newFile && !newFile.isDir) await selectFile(toPath)
+  if (movedOpen) {
+    const newFile = get(files).find(f => f.path === newOpen)
+    if (newFile && !newFile.isDir) await selectFile(newOpen)
+  } else if (open && updated.includes(open)) {
+    await selectFile(open) // reload the rewritten links
   }
+  return updated
+}
+
+// ── Paste / drop uploads ──────────────────────────────────────────────────────
+
+/** Folder (at the vault root) where pasted and dropped files are stored. */
+export const ASSETS_DIR = 'assets'
+
+function pad(n) { return String(n).padStart(2, '0') }
+
+/** A filesystem-friendly name for an uploaded file. Clipboard screenshots
+ *  arrive as "image.png", so those get a timestamped name instead. */
+function uploadName(file) {
+  const ext = (file.name.match(/\.([A-Za-z0-9]+)$/)?.[1] ?? file.type.split('/')[1] ?? 'bin').toLowerCase()
+  const generic = !file.name || /^image\.[a-z]+$/i.test(file.name)
+  if (generic) {
+    const d = new Date()
+    return `pasted-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-` +
+      `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`
+  }
+  // Spaces and unusual characters make markdown links fragile.
+  return file.name.replace(/\s+/g, '-').replace(/[^\w.\-]/g, '')
+}
+
+/** First free path for `name` in the assets folder (adds -1, -2, … if taken). */
+function freeAssetPath(name, taken) {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
+  let candidate = `${ASSETS_DIR}/${name}`
+  for (let i = 1; taken.has(candidate); i++) candidate = `${ASSETS_DIR}/${stem}-${i}${ext}`
+  taken.add(candidate)
+  return candidate
+}
+
+/** Path from the note's folder to `target` (both vault-relative). */
+function relativeFromNote(notePath, target) {
+  const depth = notePath.split('/').length - 1
+  return '../'.repeat(depth) + target
+}
+
+/**
+ * Upload pasted or dropped files to `assets/` and return the markdown to
+ * insert into `notePath`: images are embedded, other files are linked.
+ * Links are relative to the note so it stays portable to other editors.
+ */
+export async function uploadForNote(fileList, notePath) {
+  const taken = new Set(get(files).map(f => f.path))
+  const snippets = []
+  for (const file of fileList) {
+    const path = freeAssetPath(uploadName(file), taken)
+    await api.putFile(path, new Uint8Array(await file.arrayBuffer()))
+    const href = relativeFromNote(notePath, path)
+    const label = path.split('/').pop().replace(/\.[^.]+$/, '')
+    snippets.push(file.type.startsWith('image/') ? `![${label}](${href})` : `[${label}](${href})`)
+  }
+  await loadVault()
+  return snippets.join('\n')
 }
 
 /** Delete a file. Clears the editor if the deleted file was open. */
@@ -357,10 +440,7 @@ export async function pollVault() {
       remoteChangeAvailable.set(true)
     } else {
       // No local changes — reload silently.
-      const text = await api.getFile(openPath)
-      fileContent.set(text)
-      savedContent.set(text)
-      remoteChangeAvailable.set(false)
+      await reloadIfUntouched(openPath)
     }
   } catch {
     // Network error or 401 — non-fatal, skip this poll cycle.
@@ -400,6 +480,24 @@ let openFilePollTimer = null
  * Uses the lightweight `/api/checksum/*path` endpoint — no full vault scan.
  * Updates the files store entry so the next full pollVault() sees it as fresh.
  */
+/**
+ * Replace the open note with the server's copy — but only if the user did not
+ * switch notes or type while the request was in flight. Otherwise the late
+ * response would silently overwrite their keystrokes; offer a reload instead.
+ */
+async function reloadIfUntouched(path) {
+  const before = get(fileContent)
+  const text = await api.getFile(path)
+  if (get(selectedPath) !== path) return
+  if (get(fileContent) !== before || get(isDirty)) {
+    remoteChangeAvailable.set(true)
+    return
+  }
+  fileContent.set(text)
+  savedContent.set(text)
+  remoteChangeAvailable.set(false)
+}
+
 export async function pollOpenFile() {
   const path = get(selectedPath)
   if (!path) return
@@ -417,10 +515,7 @@ export async function pollOpenFile() {
     if (get(isDirty)) {
       remoteChangeAvailable.set(true)
     } else {
-      const text = await api.getFile(path)
-      fileContent.set(text)
-      savedContent.set(text)
-      remoteChangeAvailable.set(false)
+      await reloadIfUntouched(path)
     }
   } catch {
     // Non-fatal.

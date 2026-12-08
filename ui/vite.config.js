@@ -2,9 +2,46 @@ import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// ── Startup files for the PWA precache ──────────────────────────────────────
+// The service worker should precache only what the app needs to start: entry
+// chunks and everything they import statically (plus their CSS). Chunks loaded
+// on demand — Mermaid and its diagram engines, ~3 MB — are left out and cached
+// on first use instead (see runtimeCaching below).
+const startupFiles = new Set()
+
+function collectStartupFiles() {
+  return {
+    name: 'hash-collect-startup-files',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      startupFiles.clear()
+      const visit = (fileName) => {
+        const chunk = bundle[fileName]
+        if (!chunk || startupFiles.has(fileName)) return
+        startupFiles.add(fileName)
+        if (chunk.type !== 'chunk') return
+        chunk.imports.forEach(visit)
+        chunk.viteMetadata?.importedCss?.forEach((css) => startupFiles.add(css))
+      }
+      for (const [fileName, chunk] of Object.entries(bundle)) {
+        if (chunk.type === 'chunk' && chunk.isEntry) visit(fileName)
+      }
+    },
+  }
+}
+
+/** Drop lazily loaded JS/CSS chunks from the precache manifest. */
+function precacheStartupOnly(entries) {
+  const manifest = entries.filter(
+    (entry) => !/^assets\/.*\.(js|css)$/.test(entry.url) || startupFiles.has(entry.url),
+  )
+  return { manifest, warnings: [] }
+}
+
 export default defineConfig({
   plugins: [
     svelte(),
+    collectStartupFiles(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
@@ -42,8 +79,20 @@ export default defineConfig({
         // Cache the app shell (HTML, JS, CSS, fonts) for offline load.
         // Vault content is NOT cached — it always comes from the server.
         globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2}'],
-        // Never cache API calls — vault data must always be fresh.
-        runtimeCaching: [],
+        manifestTransforms: [precacheStartupOnly],
+        // On-demand chunks are cached the first time they load. Their names
+        // contain a content hash, so a cached copy never goes stale.
+        // API calls are never cached — vault data must always be fresh.
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/.*\.(?:js|css)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'hash-lazy-chunks',
+              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 90 },
+            },
+          },
+        ],
         // The SPA navigation fallback must not swallow top-level browser
         // navigations under /api/ (OIDC login/callback redirects, MCP).
         // Without this, the service worker intercepts window.location

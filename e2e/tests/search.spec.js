@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect } from '../fixtures.js'
+import { test, expect, openFreshNote } from '../fixtures.js'
 
 test.describe('Search', () => {
   test.beforeEach(async ({ page }) => {
@@ -7,13 +7,7 @@ test.describe('Search', () => {
     await expect(page.locator('textarea.raw')).toBeVisible({ timeout: 12_000 })
 
     // Create a note with known searchable content
-    await page.keyboard.press('Control+n')
-    const modal = page.getByRole('dialog', { name: 'New note' })
-    await modal.locator('input[placeholder="note.md"]').fill(`e2e-search-${Date.now()}.md`)
-    await modal.getByRole('button', { name: 'Create' }).click()
-    await expect(page.locator('textarea.raw')).toBeVisible({ timeout: 8_000 })
-    // Wait for the new empty file to fully load before filling
-    await expect(page.locator('textarea.raw')).toHaveValue('', { timeout: 5_000 })
+    await openFreshNote(page, `e2e-search-${Date.now()}.md`)
     await page.locator('textarea.raw').fill('uniquesearchterm xyz content')
     await page.keyboard.press('Control+s')
     await page.waitForTimeout(500)
