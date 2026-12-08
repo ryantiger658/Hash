@@ -171,3 +171,19 @@ test.describe('v0.0.14 features', () => {
     expect((await res.json()).status).toBe('ok')
   })
 })
+
+test.describe('Daily journal', () => {
+  test('a new daily entry gets a readable title and default tags', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.locator('textarea.raw')).toBeVisible({ timeout: 12_000 })
+    // Other tests may clean up today's blank entry at any moment, so retry
+    // opening it until the template is shown.
+    await expect(async () => {
+      await page.getByRole('button', { name: "Today's journal" }).click()
+      await expect(page.locator('textarea.raw')).toHaveValue(
+        /^---\ntitle: "[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, \d{4}"\ntags: \[journal, (\d{4}), \1-\d{2}\]\n---\n\n# [A-Z][a-z]+day, /,
+        { timeout: 2_000 },
+      )
+    }).toPass({ timeout: 20_000 })
+  })
+})

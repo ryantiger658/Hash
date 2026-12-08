@@ -16,6 +16,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 - **Paste and drop files** — Pasted screenshots and dropped files are uploaded to `assets/` and linked at the cursor (images are embedded), using paths relative to the note.
 - **Logins survive restarts** — Browser sessions are stored (as hashes only) in `.mdkb/sessions.json`, so redeploys no longer sign you out.
 - **Health check** — Public `GET /api/health` and a Docker `HEALTHCHECK` (`hash-server healthcheck`, since the image has no curl).
+- **Daily journal title and tags** — New journal entries start with a readable title and heading ("Tuesday, December 8, 2026") and the tags `journal`, the year, and the year-month (e.g. `2026-12`), so the tag browser groups entries by month. File names are unchanged (`MM-DD-YYYY.md`), and existing entries are left as they are.
 - **Update notification** — A small badge next to the version number when a newer release exists. The server checks GitHub at most once a day; disable with `server.update_check = false` / `HASH_UPDATE_CHECK=false`.
 
 ### Bug Fixes
@@ -23,6 +24,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 - **Large files re-downloaded on every desktop sync** — For files ≥ 512 KB the sync snapshot sent an `mtime/size` marker instead of a SHA-256 checksum, so desktop clients pulled every large attachment again each cycle. The snapshot now always sends SHA-256 (cached per file until it changes). Upgrading the server fixes existing desktop installs.
 - **Search index missed sync, rename, and folder-delete changes** — All vault writes now share one code path that keeps search, backlinks, history, and trash in step.
 - **Typing could be overwritten by a background reload** — The editor is read-only while a note loads, and background reloads only apply if nothing changed while they were fetching.
+- **Today's journal could be overwritten or fail to open** — The journal button trusted the cached file list: an entry created on another device since the last refresh could be replaced by a blank template, and one deleted elsewhere would fail to open. It now asks the server. Creating the entry also no longer pulls you away from a note you opened in the meantime.
 - **Rename ran twice** — Pressing Enter in the rename box also fired a second rename on blur, which failed in the background.
 - **Renaming onto an existing file** now returns 409 instead of silently replacing it.
 
@@ -33,7 +35,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 ### Tests
 
 - 18 desktop sync engine tests run real sync cycles against an in-process server (first sync, push, pull, deletes, conflicts and both resolutions, large/binary files, hidden files, offline server, bad API key). CI and `make ci` now run them.
-- Server: 49 unit tests (was 24) and 77 API tests (was 61). Browser: 7 new Playwright tests; the shared "open a new note" helper now waits for the note to really be open, fixing an intermittent race in existing tests.
+- Server: 50 unit tests (was 24) and 77 API tests (was 61). Browser: 8 new Playwright tests; the shared "open a new note" helper now waits for the note to really be open, fixing an intermittent race in existing tests.
 
 ### API changes
 

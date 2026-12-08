@@ -86,6 +86,7 @@ An open-source, self-hosted markdown knowledge base with a server component (Doc
 - Wiki-links: `[[Note Name]]` and `[[Note|Label]]`; alias resolution via frontmatter `aliases` field
 - YAML frontmatter: Obsidian-compatible subset parser; `tags`, `aliases`, and arbitrary properties displayed above document content
 - Daily journal: calendar button in sidebar toolbar; auto-opens `journal/YYYY/Mon/MM-DD-YYYY.md`; created if missing; auto-deleted on navigate-away if still empty
+- New journal entries (v0.0.14) start with frontmatter `title: "Tuesday, December 8, 2026"` (browser locale) and `tags: [journal, 2026, 2026-12]`, then a `# Tuesday, December 8, 2026` heading. The file name keeps the `MM-DD-YYYY` format; existing entries are not changed.
 - File metadata footer (created date, last updated) rendered below each note
 - Hidden files and directories (dotfiles) hidden by default; controllable via `show_hidden_files` config
 - Login gate (API key); key stored in browser `localStorage`
@@ -442,7 +443,8 @@ Requests collected from early users — not yet scheduled for implementation:
 | Desktop sync scope (v1) | Full vault sync only; folder selection deferred |
 | Attachment sync | Auto-include linked attachments when syncing a note |
 | Journal path format | `journal/YYYY/Mon/MM-DD-YYYY.md` |
-| Empty journal cleanup | Auto-deleted when navigating away if content is only the heading |
+| Empty journal cleanup | Auto-deleted when navigating away if content is still the starting template (or the pre-v0.0.14 `# MM-DD-YYYY` heading) |
+| Journal title and tags | Readable date as title/heading; tags `journal`, `YYYY`, `YYYY-MM`; file name unchanged | Readable in search and backlinks, browsable by month in the tag browser, no migration |
 
 ---
 

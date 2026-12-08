@@ -18,6 +18,9 @@ export const isLoading = writable(false)
  *  saved to the wrong note. */
 export const noteLoading = writable(false)
 let loadSeq = 0
+/** Bumped on every selectFile call, so slow background navigation (e.g.
+ *  creating today's journal) can tell the user has opened something else. */
+let navSeq = 0
 export const saveStatus = writable('idle')  // 'idle' | 'saving' | 'saved' | 'error'
 
 /**
@@ -96,6 +99,22 @@ export async function loadVault() {
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
+const JOURNAL_PATH_RE = /^journal\/(\d{4})\/[A-Za-z]{3}\/(\d{2})-(\d{2})-(\d{4})\.md$/
+
+/**
+ * Starting text for a new daily journal entry. The file keeps its
+ * MM-DD-YYYY name; the title and heading use a readable date, and tags group
+ * entries by journal, year, and month (e.g. journal, 2026, 2026-12).
+ */
+export function journalTemplate(date) {
+  const yyyy = date.getFullYear()
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const title = date.toLocaleDateString(undefined, {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+  })
+  return `---\ntitle: "${title}"\ntags: [journal, ${yyyy}, ${yyyy}-${mm}]\n---\n\n# ${title}\n\n`
+}
+
 /** Open today's journal entry, creating it if it doesn't exist yet. */
 export async function openTodayJournal() {
   const today = new Date()
@@ -106,19 +125,27 @@ export async function openTodayJournal() {
   const datestamp = `${mm}-${dd}-${yyyy}`
   const path = `journal/${yyyy}/${mon}/${datestamp}.md`
 
-  const list = get(files)
-  if (list.find(f => f.path === path)) {
+  // Ask the server rather than trusting the cached file list: the entry may
+  // have been created on another device (must not be overwritten) or deleted
+  // elsewhere (must be recreated) since the last poll.
+  try {
     await selectFile(path)
-  } else {
-    const heading = `# ${datestamp}\n\n`
-    await api.putFile(path, heading)
-    await loadVault()
-    await selectFile(path)
+    return
+  } catch {
+    // Not on the server yet — create it below.
   }
+  const nav = navSeq
+  await api.putFile(path, journalTemplate(today))
+  await loadVault()
+  // If the user opened another note while we were creating this one, don't
+  // pull them back to the journal.
+  if (navSeq !== nav) return
+  await selectFile(path)
 }
 
 /** Open a file: fetch its content and set it as the active editor document. */
 export async function selectFile(path) {
+  navSeq++
   // Silently delete the previous journal entry if it's still blank
   const prevPath = get(selectedPath)
   if (prevPath && prevPath !== path && isBlankJournal(prevPath, get(savedContent))) {
@@ -177,11 +204,16 @@ export async function uploadFiles(fileList, targetFolder = '') {
 }
 
 /** True if `path` is a journal file whose content is only the auto-generated heading. */
+/** True if `path` is a journal entry that still holds only its auto-generated
+ *  starting text (current template, or the pre-v0.0.14 `# MM-DD-YYYY` heading). */
 function isBlankJournal(path, content) {
-  if (!/^journal\/\d{4}\/[A-Za-z]{3}\/\d{2}-\d{2}-\d{4}\.md$/.test(path)) return false
-  const filename = path.split('/').pop().replace('.md', '')
+  const m = JOURNAL_PATH_RE.exec(path)
+  if (!m) return false
+  const [, , mm, dd, yyyy] = m
+  const filename = `${mm}-${dd}-${yyyy}`
   const trimmed = content.trim()
-  return trimmed === '' || trimmed === `# ${filename}`
+  const template = journalTemplate(new Date(Number(yyyy), Number(mm) - 1, Number(dd))).trim()
+  return trimmed === '' || trimmed === `# ${filename}` || trimmed === template
 }
 
 /** Create a new empty file at the given vault-relative path. */

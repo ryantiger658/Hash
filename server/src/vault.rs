@@ -623,6 +623,13 @@ mod tests {
     }
 
     #[test]
+    fn journal_template_tags_are_parsed() {
+        // Mirrors journalTemplate() in ui/src/stores/vault.js.
+        let md = "---\ntitle: \"Tuesday, December 8, 2026\"\ntags: [journal, 2026, 2026-12]\n---\n\n# Tuesday, December 8, 2026\n\n";
+        assert_eq!(extract_frontmatter_tags(md), ["journal", "2026", "2026-12"]);
+    }
+
+    #[test]
     fn extract_frontmatter_tags_supports_inline_and_block_arrays() {
         assert_eq!(
             extract_frontmatter_tags("---\ntags: [rust, 'two words']\n---\n"),
