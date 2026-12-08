@@ -42,10 +42,11 @@ help:
 	@echo "    build-docker     Build the Docker image ($(DOCKER_TAG))"
 	@echo ""
 	@echo "  Test & Lint"
-	@echo "    ci               Run all CI checks locally (fmt, clippy, test, ui build)"
+	@echo "    ci               Run all CI checks locally (lint, audit, test, ui build, e2e)"
 	@echo "    test             Run all Rust tests"
 	@echo "    e2e              Run Playwright E2E tests (requires running server)"
-	@echo "    lint             Run clippy + rustfmt check"
+	@echo "    lint             Run clippy + rustfmt check (server + desktop)"
+	@echo "    audit            Check all lockfiles for known vulnerabilities"
 	@echo "    fmt              Auto-format all Rust code"
 	@echo "    check            Fast compile check (no binary output)"
 	@echo ""
@@ -161,15 +162,19 @@ E2E_PORT     := 3539
 
 .PHONY: ci
 ci:
-	@echo "  [1/5] cargo fmt --check"
+	@echo "  [1/7] cargo fmt --check"
 	@~/.cargo/bin/cargo fmt --check
-	@echo "  [2/5] cargo clippy"
+	@echo "  [2/7] cargo clippy"
 	@~/.cargo/bin/cargo clippy -- -D warnings
-	@echo "  [3/5] cargo test"
+	@echo "  [3/7] desktop fmt + clippy"
+	@cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy -- -D warnings
+	@echo "  [4/7] dependency audit"
+	@$(MAKE) --no-print-directory audit
+	@echo "  [5/7] cargo test"
 	@~/.cargo/bin/cargo test
-	@echo "  [4/5] ui build"
+	@echo "  [6/7] ui build"
 	@cd ui && BUILD_TARGET=server npm run build
-	@echo "  [5/5] e2e tests"
+	@echo "  [7/7] e2e tests"
 	@~/.cargo/bin/cargo build --release -p hash-server 2>/dev/null
 	@E2E_VAULT=$$(mktemp -d); \
 	  (cd server && exec env HASH_CONFIG= HASH_API_KEY=$(E2E_API_KEY) \
@@ -204,6 +209,19 @@ e2e:
 lint:
 	~/.cargo/bin/cargo fmt --check
 	~/.cargo/bin/cargo clippy -- -D warnings
+	cd desktop/src-tauri && ~/.cargo/bin/cargo fmt --check && ~/.cargo/bin/cargo clippy -- -D warnings
+
+# Check all lockfiles for known vulnerabilities (same checks as CI).
+# Reviewed Rust exceptions live in .cargo/audit.toml.
+# Requires cargo-audit: cargo install cargo-audit --locked
+.PHONY: audit
+audit:
+	~/.cargo/bin/cargo audit
+	~/.cargo/bin/cargo audit --file desktop/src-tauri/Cargo.lock
+	@for dir in ui desktop e2e; do \
+	  echo "── npm audit: $$dir"; \
+	  (cd $$dir && npm audit --audit-level=high) || exit 1; \
+	done
 
 .PHONY: fmt
 fmt:

@@ -216,7 +216,8 @@ npm run tauri dev
 ### Run all tests
 
 ```bash
-make ci
+make ci      # lint, dependency audit, Rust tests, UI build, E2E tests
+make audit   # just the vulnerability audit (needs: cargo install cargo-audit --locked)
 ```
 
 ## License

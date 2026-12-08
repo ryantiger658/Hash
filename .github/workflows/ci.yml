@@ -90,7 +90,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust (stable + components)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       # Tauri links against the Linux WebKit/GTK stack even for `cargo check`.
       # Keep this list aligned with the Linux release-build dependencies below.
@@ -108,8 +111,48 @@ jobs:
         with:
           workspaces: desktop/src-tauri
 
-      - name: Check desktop crate
-        run: cargo check
+      - name: Check formatting
+        run: cargo fmt --check
+
+      # Clippy also type-checks, so it replaces the old `cargo check` step.
+      - name: Clippy (deny warnings)
+        run: cargo clippy -- -D warnings
+
+  # ── Dependencies: known-vulnerability audit ────────────────────────────────
+  # Grype (security-scan) only sees what ships in the Docker image. This job
+  # also covers the desktop app and the UI build toolchain. Reviewed Rust
+  # exceptions live in .cargo/audit.toml, each with its rationale.
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      # Fails on any vulnerability; "unmaintained" notices are warnings only.
+      - name: cargo audit (server)
+        run: cargo audit
+
+      - name: cargo audit (desktop)
+        run: cargo audit --file desktop/src-tauri/Cargo.lock
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      # Reads only package-lock.json (no install needed). High/critical fail
+      # the build, matching the Grype severity cutoff.
+      - name: npm audit (ui, desktop, e2e)
+        run: |
+          for dir in ui desktop e2e; do
+            echo "── $dir"
+            (cd "$dir" && npm audit --audit-level=high)
+          done
 
 
   # ── Docker: build image ────────────────────────────────────────────────────
@@ -275,7 +318,7 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
-    needs: [docker-build, security-scan, e2e]
+    needs: [docker-build, security-scan, e2e, dependency-audit]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write

@@ -1,0 +1,75 @@
+# Dependabot: opens pull requests when dependencies have new releases.
+# Docs: https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+#
+# Noise control: minor + patch updates are grouped into ONE pull request per
+# ecosystem/directory per week. Major updates still arrive one per PR, because
+# each needs its own review (see the v0.0.13 notes in CHANGELOG.md).
+# Security updates are not delayed by the weekly schedule.
+
+version: 2
+
+updates:
+  # ── Rust: server (workspace root holds Cargo.lock) ─────────────────────────
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      server-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # walkdir 3.0.0 (2026-12-08) is a full rewrite with a platform-support
+      # caveat. Revisit after a few 3.0.x point releases.
+      - dependency-name: walkdir
+        update-types: ["version-update:semver-major"]
+
+  # ── Rust: desktop (separate Cargo workspace/lockfile) ──────────────────────
+  - package-ecosystem: cargo
+    directory: /desktop/src-tauri
+    schedule:
+      interval: weekly
+    groups:
+      desktop-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: walkdir
+        update-types: ["version-update:semver-major"]
+      # reqwest 0.13's rustls feature switches to the aws-lc-rs C crypto
+      # backend, which risks the Windows desktop build. 0.12 is unaffected
+      # by current advisories.
+      - dependency-name: reqwest
+        update-types: ["version-update:semver-major"]
+
+  # ── npm: web UI, desktop shell, E2E tests ──────────────────────────────────
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+    groups:
+      ui-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+    groups:
+      desktop-npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule:
+      interval: weekly
+    groups:
+      e2e-minor-patch:
+        update-types: [minor, patch]
+
+  # ── GitHub Actions used in .github/workflows ───────────────────────────────
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
