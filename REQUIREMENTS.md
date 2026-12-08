@@ -385,6 +385,12 @@ vault/
 | M6 — Search v2 | Inverted index, BM25 ranking, search syntax, fuzzy match | ✅ Complete (v0.0.9) |
 | M7 — Desktop Client (Editor) | Offline viewer + editor without server connectivity | 🔲 Planned |
 
+### Next release — v0.0.14
+
+| Item | Problem | Planned change | Done when |
+|---|---|---|---|
+| PWA precache excludes Mermaid | The service worker precaches every built asset (~6.9 MB as of v0.0.13). Most of that is Mermaid and its lazily loaded diagram engines (`elk`, `cytoscape`, parser chunks), so every first visit downloads them even though Mermaid is only imported when a note contains a diagram. This also causes the Vite "chunks larger than 500 kB" build warning. | Exclude Mermaid-related chunks from the Workbox precache (`globIgnores`) and serve them with a `CacheFirst` runtime cache for `/assets/` (filenames are content-hashed, so cached copies never go stale). A diagram opened once keeps working offline. | Precache size drops substantially (target: under 2 MB); the existing Mermaid E2E test still passes; a diagram viewed once renders with the network disabled |
+
 ---
 
 ## Feature Backlog (Post-v1)
@@ -433,4 +439,4 @@ Requests collected from early users — not yet scheduled for implementation:
 | 1.2 | 2026-07-13 | MCP/OKF scope: authenticated Streamable HTTP search/read tools with source links; non-destructive OKF v0.1 recognition; provider-neutral OIDC Authorization Code + PKCE browser sessions implemented |
 | 1.3 | 2026-07-17 | v0.0.11 cookie migration: host-only versioned OIDC session cookie for HTTPS, local HTTP fallback, and automatic removal of the legacy cookie |
 | 1.4 | 2026-07-18 | v0.0.12 OIDC hardening: stale current-session cleanup after restarts, non-duplicated scopes, and browser/server cookie regression tests |
-| 1.5 | 2026-12-08 | v0.0.13 security maintenance: dependency refresh to zero known vulnerabilities, dependency-audit and Dependabot policy, `rsa` exception and held-back majors recorded, Svelte 5, PWA navigation scope fix |
+| 1.5 | 2026-12-08 | v0.0.13 security maintenance: dependency refresh to zero known vulnerabilities, dependency-audit and Dependabot policy, `rsa` exception and held-back majors recorded, Svelte 5, PWA navigation scope fix; v0.0.14 roadmap section added (PWA precache excludes Mermaid) |
