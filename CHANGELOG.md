@@ -11,6 +11,9 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 - **Dependency refresh across the whole stack.** `cargo audit` and `npm audit` now report zero known vulnerabilities in the server, desktop, web UI, and E2E packages (previously 26 server, 25 desktop, and 36 UI advisories). Notable patched crates: `rustls`, `rustls-webpki`, `webpki-roots`, `serde_json`, `url`, `quinn-proto`, `zstd`, `tokio`, `cookie`, `quick-xml`; notable patched npm packages: `dompurify`, `mermaid`, `vite`, `svelte`, `cross-spawn`, `lodash`, `postcss`.
 - **Reviewed exception:** `RUSTSEC-2023-0071` (`rsa` timing side channel) is ignored in `.cargo/audit.toml`. It comes from `openidconnect` (already latest) and only affects RSA private-key operations; #ash only verifies ID-token signatures with the provider's public key.
 
+- **Ongoing dependency checks** — CI now runs `cargo audit` (server and desktop) and `npm audit` (UI, desktop, E2E) on every push and pull request, and releases wait for it. Dependabot opens weekly update pull requests for Cargo, npm and GitHub Actions. `make audit` runs the same checks locally, and `make ci` includes them.
+- **Desktop lint in CI** — The desktop crate is now checked with `cargo fmt --check` and `clippy -D warnings`, like the server.
+
 ### Upgrades
 
 - **Server:** axum 0.8, tower-http 0.7, Tantivy 0.27, thiserror 2, toml 1. Existing search indexes open without a rebuild (verified by upgrading a v0.0.12 index in place).
