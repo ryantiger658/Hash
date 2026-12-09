@@ -6,6 +6,12 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 
 ## [v0.0.14] — 2026-12-08
 
+### Upgrading
+
+- **Reload twice, once.** Browsers that already have v0.0.13 installed keep showing it until the page is reloaded a second time after the server is updated. This is the last time: from v0.0.14 on, an **Update ready — reload** button appears instead.
+- **The vault's `.mdkb/` folder now grows.** It holds note history (up to `vault.history_max_versions`, default 50 versions per note) and the trash (kept `vault.trash_retention_days`, default 30 days), next to the search index and login sessions. It's still small for text notes, but include it in backups if you want history and trash to survive a restore; leaving it out loses only those (the search index rebuilds itself and you sign in again).
+- **Rename now updates links by default.** Renaming a note rewrites `[[links]]` that pointed at it in other notes. API clients can pass `"update_links": false` to keep the old behaviour.
+
 ### New Features
 
 - **Trash** — Deleting a file or folder (web, API, or desktop sync) moves it to a restorable trash instead of erasing it. Open it from the trash icon in the sidebar to restore, delete forever, or empty it. Items are purged after `vault.trash_retention_days` (default 30).
@@ -17,6 +23,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 - **Logins survive restarts** — Browser sessions are stored (as hashes only) in `.mdkb/sessions.json`, so redeploys no longer sign you out.
 - **Health check** — Public `GET /api/health` and a Docker `HEALTHCHECK` (`hash-server healthcheck`, since the image has no curl).
 - **Daily journal title and tags** — New journal entries start with a readable title and heading ("Tuesday, December 8, 2026") and the tags `journal`, the year, and the year-month (e.g. `2026-12`), so the tag browser groups entries by month. File names are unchanged (`MM-DD-YYYY.md`), and existing entries are left as they are.
+- **Backlinks for AI agents** — New MCP tool `get_backlinks` lists the notes that link to a note (by path or `[[link]]` name), with the linking lines and source URLs. Read-only, like the existing tools.
 - **Update notification** — A small badge next to the version number when a newer release exists. The server checks GitHub at most once a day; disable with `server.update_check = false` / `HASH_UPDATE_CHECK=false`.
 
 ### Bug Fixes

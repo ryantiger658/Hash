@@ -1985,3 +1985,60 @@ async fn static_files_get_explicit_cache_rules() {
     // Errors are left alone (nothing worth caching).
     assert_eq!(header_for("/assets/missing.js").await, None);
 }
+
+#[tokio::test]
+async fn mcp_get_backlinks_by_path_or_link_name() {
+    let (app, _dir) = make_app();
+    put(&app, "projects/Garden.md", "# Garden").await;
+    put(&app, "log.md", "Watered the [[Garden]] today.").await;
+    put(&app, "unrelated.md", "Nothing here.").await;
+
+    let call = |note: &str| {
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "get_backlinks", "arguments": { "note": note } }
+        })
+    };
+    for note in ["projects/Garden.md", "Garden", "garden"] {
+        let res = app
+            .clone()
+            .oneshot(auth_post_json("/mcp", call(note)))
+            .await
+            .unwrap();
+        let json = body_json(res).await;
+        let out = &json["result"]["structuredContent"];
+        assert_eq!(json["result"]["isError"], false, "{note}");
+        assert_eq!(out["note"], "projects/Garden.md", "{note}");
+        assert_eq!(out["total"], 1, "{note}");
+        assert_eq!(out["backlinks"][0]["path"], "log.md");
+        assert_eq!(
+            out["backlinks"][0]["contexts"][0],
+            "Watered the [[Garden]] today."
+        );
+        assert_eq!(
+            out["backlinks"][0]["source_url"],
+            "https://notes.example.test/?note=log.md"
+        );
+    }
+
+    // Unknown notes are a tool error, not a protocol error.
+    let res = app
+        .clone()
+        .oneshot(auth_post_json("/mcp", call("Nowhere")))
+        .await
+        .unwrap();
+    let json = body_json(res).await;
+    assert_eq!(json["result"]["isError"], true);
+
+    // The tool is advertised.
+    let list = serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
+    let res = app.oneshot(auth_post_json("/mcp", list)).await.unwrap();
+    let json = body_json(res).await;
+    let names: Vec<&str> = json["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["search_notes", "read_note", "get_backlinks"]);
+}

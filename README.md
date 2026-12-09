@@ -74,7 +74,7 @@ Trash and history live inside the vault in `.mdkb/`, so they are included in you
 
 ## MCP and OKF
 
-#ash exposes an authenticated, stateless Streamable HTTP MCP server at `https://your-server/mcp`. Configure your MCP client with that URL and the same API key as a Bearer token. It provides `search_notes` and `read_note`; search results include a URL that opens the original note in #ash.
+#ash exposes an authenticated, stateless Streamable HTTP MCP server at `https://your-server/mcp`. Configure your MCP client with that URL and the same API key as a Bearer token. It provides `search_notes`, `read_note` and `get_backlinks` (notes that link to a given note); results include a URL that opens the original note in #ash.
 
 When deployed behind a reverse proxy, set the public URL so those source links are stable:
 

@@ -41,7 +41,7 @@ pub async fn post_mcp(
                 "protocolVersion": PROTOCOL_VERSION,
                 "serverInfo": { "name": "hash", "version": env!("CARGO_PKG_VERSION") },
                 "capabilities": { "tools": {} },
-                "instructions": "Search and read the #ash vault. Search results include source URLs that open the original note."
+                "instructions": "Search and read the #ash vault, and find which notes link to a note. Results include source URLs that open the original note."
             }),
         ),
         "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
@@ -75,6 +75,13 @@ fn tools_list() -> Value {
                 "path": { "type": "string", "description": "Vault-relative Markdown path." }
             }, "required": ["path"] }
         },
+        {
+            "name": "get_backlinks",
+            "description": "List the notes that link to a note with [[wiki-links]], with the lines containing each link. Accepts a vault path or a wiki-link name (resolved the same way #ash resolves [[links]]).",
+            "inputSchema": { "type": "object", "properties": {
+                "note": { "type": "string", "description": "Vault-relative path (e.g. projects/Garden.md) or link name (e.g. Garden)." }
+            }, "required": ["note"] }
+        },
     ]})
 }
 
@@ -89,6 +96,7 @@ fn call_tool(state: &AppState, headers: &HeaderMap, id: Value, params: Value) ->
     let result = match name {
         "search_notes" => search_notes(state, headers, args),
         "read_note" => read_note(state, headers, args),
+        "get_backlinks" => get_backlinks(state, headers, args),
         _ => Err(format!("Unknown tool: {name}")),
     };
     match result {
@@ -142,6 +150,49 @@ fn read_note(state: &AppState, headers: &HeaderMap, args: Value) -> Result<Value
         .map_err(|_| "Note not found".to_string())?;
     let content = String::from_utf8(content).map_err(|_| "Note is not UTF-8".to_string())?;
     Ok(json!({ "path": path, "source_url": note_url(state, headers, path), "content": content }))
+}
+
+/// Read-only: uses the in-memory link index that also powers the
+/// "Linked mentions" panel, so results match what the UI shows.
+fn get_backlinks(state: &AppState, headers: &HeaderMap, args: Value) -> Result<Value, String> {
+    let note = args
+        .get("note")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if note.is_empty() {
+        return Err("note is required".into());
+    }
+    // An existing path is used as-is; anything else is treated like the
+    // inside of a [[wiki-link]].
+    let path = if note.ends_with(".md") && state.vault.read_file(note).is_ok() {
+        note.to_string()
+    } else {
+        state
+            .links
+            .resolver()
+            .resolve(note)
+            .map(|r| r.path)
+            .ok_or_else(|| format!("No note found for \"{note}\""))?
+    };
+    let backlinks: Vec<Value> = state
+        .links
+        .backlinks(&path)
+        .into_iter()
+        .map(|b| {
+            json!({
+                "path": b.source,
+                "source_url": note_url(state, headers, &b.source),
+                "contexts": b.contexts,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "note": path,
+        "source_url": note_url(state, headers, &path),
+        "total": backlinks.len(),
+        "backlinks": backlinks,
+    }))
 }
 
 fn tool_result(value: Value, is_error: bool) -> Value {
