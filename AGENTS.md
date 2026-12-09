@@ -72,7 +72,7 @@ hash/
 
 ## Current Status
 
-Latest release: **v0.0.13** (dependency and security maintenance); **v0.0.14** in progress (trash, history, backlinks, sync tests). Milestone detail lives in REQUIREMENTS.md.
+Latest release: **v0.0.14** (trash, history, backlinks, quick switcher, update prompt, sync tests, path hardening). Next: **v0.0.15** — split `ui/src/App.svelte`. Milestone detail lives in REQUIREMENTS.md.
 
 - [x] Requirements drafted and iterated (currently v1.6)
 - [x] Repo structure scaffolded

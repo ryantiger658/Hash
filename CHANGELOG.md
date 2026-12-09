@@ -4,7 +4,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 
 ---
 
-## [v0.0.14] — 2026-12-08
+## [v0.0.14] — 2026-12-09
 
 ### Upgrading
 
