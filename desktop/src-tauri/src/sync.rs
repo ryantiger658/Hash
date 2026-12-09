@@ -114,6 +114,9 @@ pub async fn resolve_conflict_with(
         .clone();
 
     // The checksum of whichever side wins becomes the new sync baseline.
+    if !is_safe_vault_path(&path) {
+        return Err(format!("Unsafe path: {path:?}"));
+    }
     let chosen_checksum = if resolution == "server" {
         // Write server content to local file so local matches server
         let bytes = conflict.server_content.as_bytes();
@@ -265,10 +268,19 @@ pub async fn run_sync(
     }
 
     // ── 4. Build server file map (dirs excluded) ──────────────────────────────
+    // Paths come from the server; skip any that could land outside the vault.
+    let mut unsafe_paths: Vec<String> = Vec::new();
     let server_map: HashMap<String, &ServerFileEntry> = snapshot
         .files
         .iter()
         .filter(|f| !f.is_dir)
+        .filter(|f| {
+            let ok = is_safe_vault_path(&f.path);
+            if !ok {
+                unsafe_paths.push(f.path.clone());
+            }
+            ok
+        })
         .map(|f| (f.path.clone(), f))
         .collect();
 
@@ -334,6 +346,11 @@ pub async fn run_sync(
     }
 
     let mut result = SyncResult::default();
+    for path in unsafe_paths {
+        result
+            .errors
+            .push(format!("skipped unsafe server path: {path:?}"));
+    }
 
     // ── 6. Pull files from server ─────────────────────────────────────────────
     for path in &to_pull {
@@ -482,6 +499,9 @@ async fn pull_file(
     path: &str,
     vault_path: &Path,
 ) -> Result<String, String> {
+    if !is_safe_vault_path(path) {
+        return Err(format!("unsafe path: {path:?}"));
+    }
     let encoded = encode_path(path);
     let url = format!("{}/api/files/{}", config.server_url, encoded);
 
@@ -605,6 +625,28 @@ fn count_pending(local_map: &HashMap<String, LocalEntry>, vault_path: &Path) -> 
 struct SyncMeta {
     last_synced_checksum: String,
     last_synced_timestamp: i64,
+}
+
+/// True when a path received from the server is a plain relative path that
+/// stays inside the local vault folder.
+///
+/// The server is trusted with your notes, not with your computer: a
+/// compromised server (or someone tampering with a plain-HTTP connection)
+/// must not be able to write `../../.ssh/authorized_keys` or `/etc/...`.
+/// `.mdkb/` is rejected too, since it holds this client's own sync state.
+pub(crate) fn is_safe_vault_path(path: &str) -> bool {
+    // On Windows, `\` separates folders and `C:` names a drive.
+    let windows_special = cfg!(windows) && (path.contains('\\') || path.contains(':'));
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !windows_special
+        && path
+            .split('/')
+            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+        && !path
+            .split('/')
+            .next()
+            .is_some_and(|first| first.eq_ignore_ascii_case(".mdkb"))
 }
 
 fn meta_path_for(vault_path: &Path, file_path: &str) -> PathBuf {

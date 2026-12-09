@@ -2042,3 +2042,104 @@ async fn mcp_get_backlinks_by_path_or_link_name() {
         .collect();
     assert_eq!(names, vec!["search_notes", "read_note", "get_backlinks"]);
 }
+
+#[tokio::test]
+async fn clients_cannot_reach_mdkb_metadata() {
+    let (app, dir, state) = make_app_with_state(TEST_KEY);
+    std::fs::create_dir_all(dir.path().join(".mdkb")).unwrap();
+    std::fs::write(dir.path().join(".mdkb/sessions.json"), "{}").unwrap();
+    std::fs::write(dir.path().join("note.md"), "hello").unwrap();
+
+    let spellings = [
+        ".mdkb/sessions.json",
+        "./.mdkb/sessions.json",
+        "a/../.mdkb/sessions.json",
+        ".MDKB/sessions.json",
+    ];
+    for path in spellings {
+        let uri = format!("/api/files/{path}");
+        // Read, checksum, write, delete.
+        let res = app.clone().oneshot(auth_get(&uri)).await.unwrap();
+        assert_ne!(res.status(), StatusCode::OK, "GET {path}");
+        let res = app
+            .clone()
+            .oneshot(auth_get(&format!("/api/checksum/{path}")))
+            .await
+            .unwrap();
+        assert_ne!(res.status(), StatusCode::OK, "checksum {path}");
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::PUT)
+                    .uri(&uri)
+                    .header("Authorization", format!("Bearer {TEST_KEY}"))
+                    .body(Body::from("{\"planted\":true}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            res.status().is_client_error(),
+            "PUT {path}: {}",
+            res.status()
+        );
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::DELETE)
+                    .uri(&uri)
+                    .header("Authorization", format!("Bearer {TEST_KEY}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(res.status().is_client_error(), "DELETE {path}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".mdkb/sessions.json")).unwrap(),
+        "{}"
+    );
+
+    // Desktop sync can't push into .mdkb either.
+    let push = serde_json::json!({
+        "upsert": [{ "path": "./.mdkb/sessions.json", "content": "e30=",
+                     "last_synced_checksum": "", "last_synced_timestamp": 0 }],
+        "delete": []
+    });
+    let res = app
+        .clone()
+        .oneshot(auth_post_json("/api/sync/push", push))
+        .await
+        .unwrap();
+    let json = body_json(res).await;
+    assert_eq!(json["accepted"].as_array().unwrap().len(), 0);
+    assert_eq!(json["rejected"][0]["path"], "./.mdkb/sessions.json");
+
+    // The image endpoint (token auth) serves vault files but not metadata.
+    let token = {
+        let res = app
+            .clone()
+            .oneshot(auth_post_json("/api/auth/session", serde_json::json!({})))
+            .await
+            .unwrap();
+        body_json(res).await["token"].as_str().unwrap().to_string()
+    };
+    let asset = |path: &str| {
+        Request::builder()
+            .uri(format!("/api/vault-asset/{path}?token={token}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let res = app.clone().oneshot(asset("note.md")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = app
+        .clone()
+        .oneshot(asset(".mdkb/sessions.json"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    drop(state);
+}

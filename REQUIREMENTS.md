@@ -131,6 +131,8 @@ An open-source, self-hosted markdown knowledge base with a server component (Doc
 - Bearer token auth on all protected routes; public route for UI config (`/api/ui-config`)
 - API key configured via `config.toml` or `HASH_API_KEY` env var
 - Path traversal protection (vault root canonicalization + normalize)
+- Client-supplied paths (REST, image, sync) may not contain `..`, `.` or empty segments and may not touch `.mdkb/` in any letter case (v0.0.14)
+- Desktop client ignores server paths that would land outside its vault folder or in `.mdkb/`, reporting them as sync errors (v0.0.14)
 - Vault asset serving (`/api/vault-asset/*`) uses a short-lived in-memory session token (UUID, not the API key) so image URLs are safe to log
 - HTTPS recommended via reverse proxy (Traefik, nginx); built-in TLS deferred
 - CVE scanning with Grype in CI; Chainguard images in production
@@ -471,4 +473,4 @@ Requests collected from early users — not yet scheduled for implementation:
 | 1.3 | 2026-07-17 | v0.0.11 cookie migration: host-only versioned OIDC session cookie for HTTPS, local HTTP fallback, and automatic removal of the legacy cookie |
 | 1.4 | 2026-07-18 | v0.0.12 OIDC hardening: stale current-session cleanup after restarts, non-duplicated scopes, and browser/server cookie regression tests |
 | 1.5 | 2026-12-08 | v0.0.13 security maintenance: dependency refresh to zero known vulnerabilities, dependency-audit and Dependabot policy, `rsa` exception and held-back majors recorded, Svelte 5, PWA navigation scope fix; v0.0.14 roadmap section added (PWA precache excludes Mermaid) |
-| 1.6 | 2026-12-08 | v0.0.14 scope: trash, persistent sessions, note history, health check, paste/drop images, backlinks, rename link updates, quick switcher, update notification, desktop sync tests, PWA lazy-chunk caching, update-ready prompt and frontend cache headers, MCP get_backlinks; large-file sync and search-index fixes |
+| 1.6 | 2026-12-08 | v0.0.14 scope: trash, persistent sessions, note history, health check, paste/drop images, backlinks, rename link updates, quick switcher, update notification, desktop sync tests, PWA lazy-chunk caching, update-ready prompt and frontend cache headers, MCP get_backlinks, client path hardening (server and desktop); large-file sync and search-index fixes |

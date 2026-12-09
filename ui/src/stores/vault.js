@@ -293,14 +293,18 @@ function pad(n) { return String(n).padStart(2, '0') }
  *  arrive as "image.png", so those get a timestamped name instead. */
 function uploadName(file) {
   const ext = (file.name.match(/\.([A-Za-z0-9]+)$/)?.[1] ?? file.type.split('/')[1] ?? 'bin').toLowerCase()
-  const generic = !file.name || /^image\.[a-z]+$/i.test(file.name)
-  if (generic) {
+  const stamp = () => {
     const d = new Date()
-    return `pasted-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-` +
-      `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-` +
+      `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
   }
+  if (!file.name || /^image\.[a-z]+$/i.test(file.name)) return `pasted-${stamp()}.${ext}`
   // Spaces and unusual characters make markdown links fragile.
-  return file.name.replace(/\s+/g, '-').replace(/[^\w.\-]/g, '')
+  const safe = file.name.replace(/\s+/g, '-').replace(/[^\w.\-]/g, '')
+  // Nothing usable left (e.g. a name in a non-Latin script) or a name that
+  // would be hidden (".png") or invalid (".."): use a timestamped name.
+  if (!/^[\w-]/.test(safe)) return `file-${stamp()}.${ext}`
+  return safe
 }
 
 /** First free path for `name` in the assets folder (adds -1, -2, … if taken). */

@@ -54,6 +54,13 @@ pub async fn push_changes(
     let now = Utc::now().timestamp();
 
     for item in payload.upsert {
+        if let Err(e) = crate::ops::validate_note_path(&item.path) {
+            rejected.push(RejectedItem {
+                path: item.path,
+                reason: e.to_string(),
+            });
+            continue;
+        }
         // Decode content first — reject early if invalid
         let bytes = match BASE64.decode(&item.content) {
             Ok(b) => b,

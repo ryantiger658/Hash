@@ -43,7 +43,11 @@ pub async fn get_vault_asset(
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    // Read the file (path-traversal protected inside vault.read_file)
+    // Vault files only, never `.mdkb/` metadata. (Escaping the vault root is
+    // also blocked inside vault.read_file.)
+    if crate::ops::validate_note_path(&path).is_err() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let bytes = match state.vault.read_file(&path) {
         Ok(b) => b,
         Err(e) => {

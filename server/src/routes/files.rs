@@ -1,4 +1,6 @@
-use crate::{history::Snapshot, vault::DEFAULT_LARGE_FILE_THRESHOLD, AppState};
+use crate::{
+    history::Snapshot, ops::validate_note_path, vault::DEFAULT_LARGE_FILE_THRESHOLD, AppState,
+};
 use axum::{
     body::Bytes,
     extract::{Path, Query, State},
@@ -30,6 +32,7 @@ pub async fn get_file_checksum(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    validate_note_path(&path).map_err(|_| StatusCode::NOT_FOUND)?;
     let threshold = {
         let s = state.ui_settings.read().unwrap();
         s.large_file_threshold_kb as u64 * 1024
@@ -57,6 +60,7 @@ pub async fn get_file(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    validate_note_path(&path).map_err(|_| StatusCode::NOT_FOUND)?;
     state.vault.read_file(&path).map(Bytes::from).map_err(|e| {
         tracing::warn!("get_file({path}) error: {e}");
         StatusCode::NOT_FOUND
@@ -75,7 +79,11 @@ pub async fn put_file(
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(|e| {
             tracing::error!("put_file({path}) error: {e}");
-            StatusCode::INTERNAL_SERVER_ERROR
+            if validate_note_path(&path).is_err() {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
         })
 }
 

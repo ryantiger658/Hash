@@ -408,3 +408,78 @@ fn sync_meta_roundtrip_and_delete() {
     delete_sync_meta(dir.path(), "x/y.md");
     assert!(read_sync_meta(dir.path(), "x/y.md").is_none());
 }
+
+// ── A server must not be able to write outside the vault ────────────────────
+
+#[test]
+fn safe_vault_path_rules() {
+    for ok in [
+        "note.md",
+        "a/b/c.md",
+        "Meeting notes.md",
+        ".hidden/x.md",
+        "a..b.md",
+    ] {
+        assert!(is_safe_vault_path(ok), "{ok} should be allowed");
+    }
+    for bad in [
+        "",
+        "/etc/passwd",
+        "../escape.md",
+        "a/../../escape.md",
+        "./x.md",
+        "a//b.md",
+        ".mdkb/sync/x.toml",
+        ".MDKB/x",
+    ] {
+        assert!(!is_safe_vault_path(bad), "{bad} should be rejected");
+    }
+}
+
+#[tokio::test]
+async fn malicious_server_paths_are_skipped() {
+    use axum::{routing::get, Json, Router};
+    // A fake server whose snapshot lists files outside the vault. If the
+    // client ever asks for their content, it gets something to write.
+    let app = Router::new()
+        .route(
+            "/api/sync/snapshot",
+            get(|| async {
+                Json(serde_json::json!({
+                    "server_time": 0,
+                    "files": [
+                        { "path": "../escaped.md", "checksum": "x", "modified": 0 },
+                        { "path": "/tmp/hash-absolute-escape.md", "checksum": "x", "modified": 0 },
+                        { "path": "good.md", "checksum": "x", "modified": 0 },
+                    ]
+                }))
+            }),
+        )
+        .fallback(|| async { "pwned" });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    // Vault one level down, so "../escaped.md" would land in `outer`.
+    let outer = tempfile::tempdir().unwrap();
+    let vault = outer.path().join("vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    let config = ClientConfig {
+        server_url: format!("http://{addr}"),
+        api_key: KEY.into(),
+        local_vault_path: vault.to_str().unwrap().into(),
+        sync_interval_secs: 60,
+    };
+    let state = Arc::new(Mutex::new(SyncState::default()));
+    let result = run_sync(&config, &state).await;
+
+    assert!(!outer.path().join("escaped.md").exists());
+    assert!(!Path::new("/tmp/hash-absolute-escape.md").exists());
+    assert_eq!(std::fs::read(vault.join("good.md")).unwrap(), b"pwned");
+    let skipped: Vec<_> = result
+        .errors
+        .iter()
+        .filter(|e| e.starts_with("skipped unsafe server path"))
+        .collect();
+    assert_eq!(skipped.len(), 2, "{:?}", result.errors);
+}

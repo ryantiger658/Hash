@@ -18,13 +18,24 @@ fn is_metadata(path: &str) -> bool {
     path == ".mdkb" || path.starts_with(".mdkb/")
 }
 
-/// Reject paths that are empty, absolute, or climb out with `..`. The vault
-/// already blocks escaping its root; this also keeps API callers out of
-/// `.mdkb/` by way of `a/../.mdkb/...`.
+/// Check a vault path that came from a client (browser, API, desktop sync).
+///
+/// Rejects paths that are empty, absolute, or contain `..`, `.` or empty
+/// segments, and anything inside `.mdkb/` (sessions, history, trash, sync
+/// state). The vault already blocks escaping its root; this keeps clients out
+/// of `.mdkb/` however the path is spelled (`./.mdkb/…`, `a/../.mdkb/…`, or
+/// `.MDKB/…`, which reaches `.mdkb/` on case-insensitive disks such as a
+/// macOS bind mount).
 pub fn validate_note_path(path: &str) -> Result<()> {
     if path.is_empty()
         || path.starts_with('/')
-        || path.split('/').any(|seg| seg == ".." || seg.is_empty())
+        || path
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        || path
+            .split('/')
+            .next()
+            .is_some_and(|first| first.eq_ignore_ascii_case(".mdkb"))
     {
         bail!("invalid path: {path:?}");
     }
@@ -33,10 +44,9 @@ pub fn validate_note_path(path: &str) -> Result<()> {
 
 impl AppState {
     /// Write a file, keeping a history version of the previous note content.
+    /// Only for client-supplied paths: `.mdkb/` metadata is written with
+    /// `vault.write_file` directly.
     pub fn save_file(&self, path: &str, bytes: &[u8], mode: Snapshot) -> Result<()> {
-        if is_metadata(path) {
-            return self.vault.write_file(path, bytes);
-        }
         validate_note_path(path)?;
         if path.ends_with(".md") {
             if let Ok(old) = self.vault.read_file(path) {

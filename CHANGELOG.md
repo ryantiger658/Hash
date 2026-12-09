@@ -40,14 +40,23 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
   - Open tabs look for a new release every hour and when you switch back to them.
   - The server tells browsers exactly what they may cache (no more guessing), and the page compares its version with the server's: if the server is still on an older release, the sidebar says so, which means the container needs updating.
 
+### Security
+
+Found in a security review of this release:
+
+- **`.mdkb/` is off-limits to clients.** The file, image, checksum and sync endpoints refused paths that climb out of the vault, but still let API clients read and write the hidden `.mdkb/` folder. That folder now holds login sessions, history and trash. Every spelling is now refused: `.mdkb/…`, `./.mdkb/…`, `a/../.mdkb/…`, and `.MDKB/…` (which reaches `.mdkb/` on case-insensitive disks such as macOS).
+- **The desktop app only writes inside its vault folder.** Paths received from the server are checked before any file is written or deleted. A compromised server, or someone tampering with a plain-HTTP connection, could previously make the desktop app write files elsewhere on the computer (e.g. `../../.ssh/…` or `/etc/…`). Such paths are now skipped and reported as sync errors. This bug dates back to v0.0.6.
+- **Update links must point at GitHub.** The "vX available" link only uses `https://github.com/` URLs from the release check.
+- Pasted or dropped files whose names have no usable characters (e.g. a non-Latin name) now get a timestamped name instead of becoming a hidden `.png` file.
+
 ### Performance
 
 - The offline (PWA) cache now downloads only the app shell up front: 1.7 MB instead of 6.9 MB. Mermaid and its diagram engines are cached the first time a diagram is shown.
 
 ### Tests
 
-- 18 desktop sync engine tests run real sync cycles against an in-process server (first sync, push, pull, deletes, conflicts and both resolutions, large/binary files, hidden files, offline server, bad API key). CI and `make ci` now run them.
-- Server: 50 unit tests (was 24) and 78 API tests (was 61). Browser: 11 new Playwright tests; the shared "open a new note" helper now waits for the note to really be open, fixing an intermittent race in existing tests.
+- 20 desktop sync engine tests run real sync cycles against an in-process server (first sync, push, pull, deletes, conflicts and both resolutions, large/binary files, hidden files, offline server, bad API key) and against a fake malicious server. CI and `make ci` now run them.
+- Server: 50 unit tests (was 24) and 80 API tests (was 61). Browser: 11 new Playwright tests; the shared "open a new note" helper now waits for the note to really be open, fixing an intermittent race in existing tests.
 
 ### API changes
 

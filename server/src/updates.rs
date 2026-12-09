@@ -131,6 +131,10 @@ async fn fetch_latest() -> anyhow::Result<Option<Release>> {
     if release.draft || release.prerelease {
         return Ok(None);
     }
+    // The URL becomes a link in the UI: only ever link to a GitHub page.
+    if !release.html_url.starts_with("https://github.com/") {
+        anyhow::bail!("unexpected release URL: {}", release.html_url);
+    }
     let version = release.tag_name.trim_start_matches('v').to_string();
     Ok(parse_version(&version).map(|_| (version, release.html_url)))
 }
