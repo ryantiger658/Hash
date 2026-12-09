@@ -11,6 +11,7 @@
     startOpenFilePoll, stopOpenFilePoll,
   } from './stores/vault.js'
   import { version } from '../package.json'
+  import { updateReady, startAppUpdates, checkForAppUpdate, applyUpdate, compareVersions } from './lib/pwa.js'
   import { get } from 'svelte/store'
 
   import LoginForm    from './lib/components/LoginForm.svelte'
@@ -40,6 +41,28 @@
     } catch {
       updateInfo = null
     }
+    // Safety net for stale caches: if the server runs a newer #ash than this
+    // page, a new app version must be waiting to download, so go fetch it
+    // (the "Update ready" button appears once it's in).
+    if (compareVersions(updateInfo?.current, version) === 1) checkForAppUpdate()
+  }
+
+  // The server runs an older #ash than this page: its container hasn't been
+  // updated yet (or, in the desktop app, the app is ahead of the server).
+  $: serverBehind = compareVersions(updateInfo?.current, version) === -1
+
+  // Save the open note before reloading so nothing typed is lost.
+  let applyingUpdate = false
+  async function reloadForUpdate() {
+    applyingUpdate = true
+    try {
+      if ($isDirty) await saveCurrentFile()
+    } catch {
+      applyingUpdate = false
+      alert('Could not save the open note, so the update was not applied. Try again once it saves.')
+      return
+    }
+    applyUpdate()
   }
 
   // ── Auth state ───────────────────────────────────────────────────────────
@@ -304,6 +327,7 @@
   }
 
   onMount(() => {
+    startAppUpdates()
     loadServerTheme().then(cfg => {
       const pollMs = (cfg?.poll_interval_secs ?? 10) * 1000
       pollIntervalSecs.set(cfg?.poll_interval_secs ?? 10)
@@ -326,7 +350,7 @@
     function scheduleFocusPoll() {
       if (!authenticated) return
       clearTimeout(focusPollTimer)
-      focusPollTimer = setTimeout(pollVault, 100)
+      focusPollTimer = setTimeout(() => { pollVault(); checkForUpdate() }, 100)
     }
 
     function onVisibilityChange() {
@@ -528,6 +552,26 @@
           <FileTree nodes={$fileTree} {openPaths} on:select={handleSelect} on:delete-folder={handleDeleteFolder} on:delete-file={handleDeleteFile} on:rename={handleRename} on:toggle-pin={handleTogglePin} />
         </div>
 
+        <!-- Version notices get their own line so they never squeeze the footer. -->
+        {#if $updateReady || serverBehind || updateInfo?.update_available}
+          <div class="sidebar-notices">
+            {#if $updateReady}
+              <button class="update-badge update-ready" on:click={reloadForUpdate} disabled={applyingUpdate} title="A new version of #ash has been downloaded. Your open note is saved first.">
+                Update ready — reload
+              </button>
+            {:else if serverBehind}
+              <span class="server-behind" title="Pull the new image and restart the container.">
+                Server is still on v{updateInfo.current}
+              </span>
+            {/if}
+            {#if updateInfo?.update_available}
+              <a href={updateInfo.release_url} target="_blank" rel="noopener noreferrer" class="update-badge" title="A newer #ash release is available">
+                v{updateInfo.latest} available
+              </a>
+            {/if}
+          </div>
+        {/if}
+
         <div class="sidebar-footer">
           {#if tauriSyncStatus !== null}
             <!-- Sync/conflict button -->
@@ -580,11 +624,6 @@
             </svg>
           </button>
           <a href="https://github.com/ryantiger658/Hash/releases/tag/v{version}" target="_blank" rel="noopener noreferrer" class="sidebar-meta-link app-version" title="Release notes for v{version}">v{version}</a>
-          {#if updateInfo?.update_available}
-            <a href={updateInfo.release_url} target="_blank" rel="noopener noreferrer" class="update-badge" title="A newer #ash release is available">
-              v{updateInfo.latest} available
-            </a>
-          {/if}
           <a href="https://github.com/ryantiger658/Hash" target="_blank" rel="noopener noreferrer" class="sidebar-meta-link" title="View on GitHub">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
@@ -1171,6 +1210,19 @@
   .app.focus-mode .editor-mode-float { top: 8px; }
   .app.focus-mode .body { height: 100vh; }
 
+  .sidebar-notices {
+    padding: 0.4rem 0.75rem 0;
+    border-top: 1px solid var(--color-border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .sidebar-notices + .sidebar-footer {
+    border-top: none;
+  }
+
   .sidebar-footer {
     padding: 0.5rem 0.75rem;
     border-top: 1px solid var(--color-border);
@@ -1255,6 +1307,25 @@
 
   .update-badge:hover {
     filter: brightness(1.1);
+  }
+
+  button.update-ready {
+    border: none;
+    font: inherit;
+    font-size: 0.68rem;
+    cursor: pointer;
+  }
+
+  button.update-ready:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  /* The server is running an older release than this page. */
+  .server-behind {
+    font-size: 0.68rem;
+    color: #fbbf24;
+    white-space: nowrap;
   }
 
   /* ── Main ────────────────────────────────────────────────────────────── */

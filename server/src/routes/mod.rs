@@ -78,13 +78,47 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             auth::require_api_key,
         ));
 
+    // The compiled Svelte frontend, from the static/ directory, with explicit
+    // caching rules (see `static_cache_headers`).
+    let static_files = Router::new()
+        .fallback_service(tower_http::services::ServeDir::new("static"))
+        .layer(middleware::from_fn(static_cache_headers));
+
     Router::new()
         .nest("/api", public_api.merge(protected_api))
         .merge(mcp)
-        // Serve the compiled Svelte frontend from the static/ directory
-        .fallback_service(tower_http::services::ServeDir::new("static"))
+        .fallback_service(static_files)
         .layer(DefaultBodyLimit::max(50 * 1024 * 1024)) // 50 MB upload limit
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Tell browsers how long they may keep each frontend file.
+///
+/// - `/assets/*` files have a content fingerprint in their name
+///   (`index-CqIoOEGU.js`), and a new release gives them new names, so a
+///   cached copy can never be out of date: keep it for a year.
+/// - Everything else (`index.html`, the service worker `sw.js`, the PWA
+///   manifest, icons) keeps its name across releases, so the browser must
+///   check with the server before reusing it (`no-cache` still allows a cheap
+///   "304 Not Modified" answer). Without these headers browsers guess, and a
+///   guessed lifetime is how an old version can linger after an update.
+pub async fn static_cache_headers(
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{header, HeaderValue, StatusCode};
+    let fingerprinted = req.uri().path().starts_with("/assets/");
+    let mut res = next.run(req).await;
+    if res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED {
+        let policy = if fingerprinted {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
+    }
+    res
 }

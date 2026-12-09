@@ -128,4 +128,5 @@ Known gaps worth addressing before M7:
 | Sync snapshot checksums | Always SHA-256, cached by (size, mtime) | Desktop compares SHA-256; mtime markers caused endless re-downloads |
 | Desktop sync tests | Real in-process `hash-server` (dev-dependency), no mocks | Tests the actual HTTP contract |
 | Wiki-link resolution | alias → exact path → path suffix; alphabetical tie-break; same in server and UI | Backlinks and link clicks must agree |
+| PWA updates | Prompt ("Update ready — reload"), never auto-reload; explicit `Cache-Control` on static files | Auto-reload could interrupt typing; browser cache guessing kept old versions around |
 | Paste/drop uploads | `assets/` at vault root, relative links | Notes stay portable to other markdown tools |

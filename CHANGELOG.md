@@ -28,6 +28,11 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 - **Rename ran twice** — Pressing Enter in the rename box also fired a second rename on blur, which failed in the background.
 - **Renaming onto an existing file** now returns 409 instead of silently replacing it.
 
+- **Old version shown after an update** — The browser kept showing the previous release until a second reload, and a tab left open never noticed new releases. Now:
+  - When a new release has downloaded, an **Update ready — reload** button appears in the sidebar. Clicking it saves the open note and switches over. Nothing reloads on its own.
+  - Open tabs look for a new release every hour and when you switch back to them.
+  - The server tells browsers exactly what they may cache (no more guessing), and the page compares its version with the server's: if the server is still on an older release, the sidebar says so, which means the container needs updating.
+
 ### Performance
 
 - The offline (PWA) cache now downloads only the app shell up front: 1.7 MB instead of 6.9 MB. Mermaid and its diagram engines are cached the first time a diagram is shown.
@@ -35,7 +40,7 @@ All notable changes to #ash are documented here. Versions follow [Semantic Versi
 ### Tests
 
 - 18 desktop sync engine tests run real sync cycles against an in-process server (first sync, push, pull, deletes, conflicts and both resolutions, large/binary files, hidden files, offline server, bad API key). CI and `make ci` now run them.
-- Server: 50 unit tests (was 24) and 77 API tests (was 61). Browser: 8 new Playwright tests; the shared "open a new note" helper now waits for the note to really be open, fixing an intermittent race in existing tests.
+- Server: 50 unit tests (was 24) and 78 API tests (was 61). Browser: 11 new Playwright tests; the shared "open a new note" helper now waits for the note to really be open, fixing an intermittent race in existing tests.
 
 ### API changes
 

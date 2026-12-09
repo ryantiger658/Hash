@@ -187,3 +187,38 @@ test.describe('Daily journal', () => {
     }).toPass({ timeout: 20_000 })
   })
 })
+
+test.describe('App updates and caching', () => {
+  test('server sends explicit cache rules for the frontend', async ({ page, request }) => {
+    // Fixed-name files must be revalidated so a new release shows up at once.
+    for (const path of ['/', '/sw.js', '/manifest.webmanifest']) {
+      const res = await request.get(path)
+      expect(res.status(), path).toBe(200)
+      expect(res.headers()['cache-control'], path).toBe('no-cache')
+    }
+    // Fingerprinted build files can be kept forever.
+    const assets = []
+    page.on('response', r => { if (new URL(r.url()).pathname.startsWith('/assets/')) assets.push(r.url()) })
+    await page.goto('/')
+    await expect(page.locator('textarea.raw')).toBeVisible({ timeout: 12_000 })
+    expect(assets.length).toBeGreaterThan(0)
+    const res = await request.get(assets[0])
+    expect(res.headers()['cache-control']).toBe('public, max-age=31536000, immutable')
+  })
+
+  test('warns when the server runs an older version than the page', async ({ page }) => {
+    await page.route('**/api/version', route => route.fulfill({
+      json: { current: '0.0.1', latest: null, update_available: false, release_url: null },
+    }))
+    await page.goto('/')
+    await expect(page.locator('textarea.raw')).toBeVisible({ timeout: 12_000 })
+    await expect(page.locator('.server-behind')).toHaveText('Server is still on v0.0.1')
+  })
+
+  test('no version notices when page and server match', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.locator('textarea.raw')).toBeVisible({ timeout: 12_000 })
+    await expect(page.locator('.app-version')).toBeVisible()
+    await expect(page.locator('.sidebar-notices')).toHaveCount(0)
+  })
+})

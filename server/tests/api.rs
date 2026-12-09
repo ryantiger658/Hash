@@ -1946,3 +1946,42 @@ async fn permanent_delete_skips_the_trash() {
         .unwrap()
         .is_empty());
 }
+
+// ── Frontend caching headers ────────────────────────────────────────────────
+
+#[tokio::test]
+async fn static_files_get_explicit_cache_rules() {
+    use axum::{http::header::CACHE_CONTROL, routing::get, Router};
+    // Stand-in for the static file server: same middleware, fixed responses.
+    let app = Router::new()
+        .route("/assets/index-abc123.js", get(|| async { "js" }))
+        .route("/sw.js", get(|| async { "sw" }))
+        .route("/", get(|| async { "html" }))
+        .layer(axum::middleware::from_fn(
+            hash_server::routes::static_cache_headers,
+        ));
+
+    let header_for = |path: &'static str| {
+        let app = app.clone();
+        async move {
+            let res = app
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            res.headers()
+                .get(CACHE_CONTROL)
+                .map(|v| v.to_str().unwrap().to_string())
+        }
+    };
+
+    // Fingerprinted build output never changes under the same name.
+    assert_eq!(
+        header_for("/assets/index-abc123.js").await.as_deref(),
+        Some("public, max-age=31536000, immutable")
+    );
+    // Fixed names must be revalidated so a new release is picked up at once.
+    assert_eq!(header_for("/sw.js").await.as_deref(), Some("no-cache"));
+    assert_eq!(header_for("/").await.as_deref(), Some("no-cache"));
+    // Errors are left alone (nothing worth caching).
+    assert_eq!(header_for("/assets/missing.js").await, None);
+}

@@ -43,8 +43,12 @@ export default defineConfig({
     svelte(),
     collectStartupFiles(),
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // 'prompt': a downloaded update waits until the user clicks
+      // "Update ready — reload" (see src/lib/pwa.js). It never reloads the
+      // page on its own, so an update can't interrupt typing.
+      registerType: 'prompt',
+      // Registered from src/lib/pwa.js instead of an injected script.
+      injectRegister: false,
       // Only generate the service worker for the server build target.
       // In dev (Tauri/desktop) builds the SW is not needed.
       disable: process.env.BUILD_TARGET !== 'server',
