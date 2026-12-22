@@ -19,7 +19,7 @@
     "hack-font": "^3.3.0",
     "highlight.js": "^11.12.0",
     "marked": "^18.4.1",
-    "mermaid": "^12.4.1"
+    "mermaid": "^13.0.0"
   },
   "overrides": {
     "workbox-build": {
